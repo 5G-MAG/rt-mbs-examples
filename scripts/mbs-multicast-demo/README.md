@@ -106,6 +106,23 @@ in the order the chain happens, so the first one that fails tells you where it s
 The last row is the honest one: it is the step this stack has not reached, and a run that gets every
 other row right is a successful run of this demo.
 
+### One UE, one RRC state
+
+This demo drives a single UE which is in RRC_CONNECTED from attach onward and never leaves it, and
+that is the only state any of this has been exercised in. The table above says nothing about the
+others, because the code paths are not there to exercise:
+
+- **CM-IDLE.** TS 23.247 V18.8.0 clause 7.2.5.2 step 3 is how an activating session reaches a UE that
+  is not already connected: "The SMF invokes Namf_MT_EnableGroupReachability Request". It is absent
+  from open5gs entirely, as is the Multicast Group Paging of step 5. In the gNB, the paging IE exists
+  in the generated NGAP/F1AP codecs and nothing calls it.
+- **RRC_INACTIVE.** Clause 7.2.3.8's whole family of procedures for delivering multicast data to UEs
+  in RRC_INACTIVE has no implementation on either side, and the Rel-18 IE that carries it,
+  `MRB-InfoMulticast-r18`, is not in the gNB tree.
+
+So a second UE, a UE left to go idle, or a UE allowed into RRC_INACTIVE would all reach paths that do
+not exist. Do not read a green run of this demo as multicast working in general.
+
 ### The TMGI, and why it is fixed rather than allocated
 
 The SMF's test-only join bridge is configured with a TMGI before the SMF process starts, so the
