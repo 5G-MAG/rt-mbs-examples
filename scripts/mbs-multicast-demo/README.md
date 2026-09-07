@@ -52,11 +52,13 @@ their `feature/mbs-multicast` branch, because the code it drives exists only the
 | `srsRAN_4G_mbs` | `feature/mbs-multicast` | The UE's multicast RNTI configuration and DCI 4_1/4_2 blind search exist only there |
 | everything else | same as Broadcast | MBSF, MBSTF, client, provider, application and the media server need no multicast-specific branch |
 
-At the time of writing all three of those multicast branches trail their own
-`feature/mbs-compliance-fixes` tip (open5gs by 13 commits, `srsRAN_Project_mbs` by 15,
-`srsRAN_4G_mbs` by 3), so a build from them is a build without the newest Broadcast-side fixes.
-Rebasing them is deliberately outstanding work, not an oversight; see
-`Standards2Deployments/projects/rt-mbs/` for where that stands. `env.sh` lets you point at any
+`open5gs`'s multicast branch has been rebased onto its Broadcast tip, so a build from it carries
+every Broadcast-side fix. The two srsRAN branches have not, and still trail theirs
+(`srsRAN_Project_mbs` lacks four Broadcast commits, three of them scheduler behaviour a multicast
+run would want; `srsRAN_4G_mbs` lacks three). Rebasing those two is deliberately outstanding work,
+not an oversight, and the reasons are recorded in
+`Standards2Deployments/projects/rt-mbs/srsRAN_Project_mbs.md` along with exactly what their delta
+is. `env.sh` lets you point at any
 build directory, so you can keep separate build trees per branch rather than switching in place:
 
 ```bash
