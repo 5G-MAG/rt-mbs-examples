@@ -7,11 +7,28 @@
 # Session, not in how the media, the MBSF/MBSTF or the RAN are brought up. Everything
 # Multicast-specific is grouped at the end of this file, under "MBS Multicast".
 #
-# All paths default to this development machine's actual checkout layout. If you clone
-# these repositories somewhere else, edit REPOS_ROOT/RAN_ROOT (and RTMBS_ROOT if it moves
-# out from under REPOS_ROOT) below -- everything else is derived from those two.
+# Every path below is a default, and every one can be overridden. Three ways, in the order
+# they are applied:
+#
+#   1. local.env beside this file, if it exists. Gitignored, so machine-specific paths live
+#      there rather than in a tracked script. Copy local.env.example and edit. This is the
+#      same convention as scripts/tmux/local.env, which this repository already uses.
+#   2. Environment variables, which win over local.env: REPOS_ROOT=/srv/code ./demo up
+#   3. Editing the defaults here, which is the option that makes your checkout diverge.
+#
+# The layout assumed by the defaults is one this project's own development machine happens
+# to use ($HOME/Repos, with the MBS repositories grouped under rt-mbs/). Nothing requires
+# it: if your checkouts are somewhere else, or scattered, set the roots or the individual
+# directories. `./demo doctor` reports which of them it cannot find and names the variable
+# that moves each one, so a wrong layout is caught before anything starts rather than deep
+# inside a script.
 
 set -a
+
+# Machine-specific overrides, if the operator has written any. Read before every default
+# below, so it can set the roots as well as individual directories. Gitignored on purpose.
+_DEMO_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+[ -f "$_DEMO_ENV_DIR/local.env" ] && . "$_DEMO_ENV_DIR/local.env"
 
 # ------------------------------------------------------------------------------------
 # Repository locations
@@ -20,15 +37,17 @@ REPOS_ROOT="${REPOS_ROOT:-$HOME/Repos}"
 RTMBS_ROOT="${RTMBS_ROOT:-$REPOS_ROOT/rt-mbs}"
 RAN_ROOT="${RAN_ROOT:-$REPOS_ROOT}"                 # parent of srsRAN_Project_mbs / srsRAN_4G_mbs
 
-OPEN5GS_DIR="$REPOS_ROOT/open5gs"
-MBSTF_DIR="$RTMBS_ROOT/rt-mbs-transport-function"
-MBSF_DIR="$RTMBS_ROOT/rt-mbs-function"
-CLIENT_DIR="$RTMBS_ROOT/rt-mbs-client"
-APP_DIR="$RTMBS_ROOT/rt-mbs-application"
-PROVIDER_DIR="$RTMBS_ROOT/rt-mbs-application-provider"
-MEDIA_DIR="$RTMBS_ROOT/rt-mbs-examples/express-mock-media-server"
-GNB_DIR="$RAN_ROOT/srsRAN_Project_mbs"
-UE_DIR="$RAN_ROOT/srsRAN_4G_mbs"
+# Each is overridable on its own, not only through the roots: checkouts are not always all
+# in one place, and a contributor working on one component often has that one elsewhere.
+OPEN5GS_DIR="${OPEN5GS_DIR:-$REPOS_ROOT/open5gs}"
+MBSTF_DIR="${MBSTF_DIR:-$RTMBS_ROOT/rt-mbs-transport-function}"
+MBSF_DIR="${MBSF_DIR:-$RTMBS_ROOT/rt-mbs-function}"
+CLIENT_DIR="${CLIENT_DIR:-$RTMBS_ROOT/rt-mbs-client}"
+APP_DIR="${APP_DIR:-$RTMBS_ROOT/rt-mbs-application}"
+PROVIDER_DIR="${PROVIDER_DIR:-$RTMBS_ROOT/rt-mbs-application-provider}"
+MEDIA_DIR="${MEDIA_DIR:-$RTMBS_ROOT/rt-mbs-examples/express-mock-media-server}"
+GNB_DIR="${GNB_DIR:-$RAN_ROOT/srsRAN_Project_mbs}"
+UE_DIR="${UE_DIR:-$RAN_ROOT/srsRAN_4G_mbs}"
 
 # Binaries (built positions, not an `install/` staging tree -- matches how every one of
 # these repos is actually built and run in this project today: in-tree `build/`, no `make
