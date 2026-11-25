@@ -146,12 +146,18 @@ After that, every run uses these commands:
 ```bash
 ./demo doctor              # will it start here? changes nothing
 ./demo up                  # the Broadcast demo, which is the one to show
+./demo up multicast        # the Multicast demo, development work (see below)
 ./demo status
 ./demo down                # stops it and verifies nothing of it is left
 ./demo down --all          # stops all three demos, in every repository it can find
 ```
 
 `./demo up` with no name starts the Broadcast demo.
+
+`./demo up multicast` starts the Multicast demo instead, which is development work rather than something to
+demonstrate: it brings the session up over a Multicast MBS Session but does not yet deliver media to the client
+([its README](scripts/mbs-multicast-demo/README.md)). It needs `mongosh` on top of the Broadcast demo's
+prerequisites ([its own Prerequisites](scripts/mbs-multicast-demo/README.md#prerequisites)).
 
 `./demo up` runs the checks first and refuses to start on a conflict, naming what to stop. The
 checks exist because three demos in this project share a machine and cannot see each other:
