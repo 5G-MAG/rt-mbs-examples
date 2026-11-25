@@ -3,16 +3,35 @@
 # (both need loopback access to each other and to the UE's own tun_bcastue interface),
 # plus a socat relay so the dashboard is reachable from outside $NETNS at
 # $VETH_NS_ADDR:$APP_PORT, and rt-mbs-application-provider on the host.
+#
+# The two halves can be started separately, because they do not share a prerequisite: the client
+# and the application live in $NETNS and need the UE's PDU session, while the provider runs on the
+# host and needs only the MBSF. start-all.sh uses that to start the provider before the RAN, so the
+# MBS Session exists by the time the UE attaches and the join trigger can find it.
+#
+#   --provider-only   the host-side provider, no UE wait, no client or application
+#   --no-provider     everything except the provider
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 source env.sh
 source lib.sh
 ensure_dirs
 
+MODE="${1:-all}"
+case "$MODE" in
+    all|--provider-only|--no-provider) ;;
+    *) die "unknown argument: $MODE (expected --provider-only or --no-provider)" ;;
+esac
+WANT_CLIENT=1; WANT_PROVIDER=1
+[ "$MODE" = "--provider-only" ] && WANT_CLIENT=0
+[ "$MODE" = "--no-provider" ]   && WANT_PROVIDER=0
+
 require_file "$CLIENT_BIN"
 require_cmd socat
 netns_exists || die "run 00-setup-netns.sh first"
 sudo -n true || die "passwordless sudo (or a cached sudo timestamp) is required"
+
+if [ "$WANT_CLIENT" -eq 1 ]; then
 
 log "waiting for the UE's tun_bcastue interface to get an address (PDU session establishment)"
 UE_IP=""
@@ -192,6 +211,10 @@ if ! pgrep -f "socat.*TCP-LISTEN:$APP_PORT,bind=127.0.0.1" >/dev/null 2>&1; then
     run_bg "app-relay" app-relay socat "TCP-LISTEN:$APP_PORT,bind=127.0.0.1,fork,reuseaddr" "TCP:$VETH_NS_ADDR:$APP_PORT"
 fi
 
+fi  # WANT_CLIENT
+
+if [ "$WANT_PROVIDER" -eq 1 ]; then
+
 cat > "$PROVIDER_DIR/.env" <<EOF
 MBSF_HOST=$MBSF_ADDR
 MBSF_PORT=$SBI_PORT
@@ -210,9 +233,14 @@ EOF
 log "starting rt-mbs-application-provider on the host"
 run_bg "rt-mbs-application-provider" provider bash -c "cd '$PROVIDER_DIR' && node server.js"
 
-wait_for_http "http://$VETH_NS_ADDR:$APP_PORT/" 15 || log "WARNING: rt-mbs-application not reachable yet at http://$VETH_NS_ADDR:$APP_PORT/ -- check $LOG_DIR/app.log"
-wait_for_http "http://127.0.0.1:$PROVIDER_PORT/" 15 || log "WARNING: rt-mbs-application-provider not reachable yet -- check $LOG_DIR/provider.log"
+fi  # WANT_PROVIDER
 
-log "rt-mbs-client / rt-mbs-application / rt-mbs-application-provider started"
-log "  Dashboard: http://localhost:$APP_PORT/  (also reachable at http://$VETH_NS_ADDR:$APP_PORT/)"
-log "  Provider:  http://127.0.0.1:$PROVIDER_PORT/  (login: $PROVIDER_AUTH_USER / $PROVIDER_AUTH_TOKEN)"
+if [ "$WANT_CLIENT" -eq 1 ]; then
+    wait_for_http "http://$VETH_NS_ADDR:$APP_PORT/" 15 || log "WARNING: rt-mbs-application not reachable yet at http://$VETH_NS_ADDR:$APP_PORT/ -- check $LOG_DIR/app.log"
+    log "rt-mbs-client / rt-mbs-application started"
+    log "  Dashboard: http://localhost:$APP_PORT/  (also reachable at http://$VETH_NS_ADDR:$APP_PORT/)"
+fi
+if [ "$WANT_PROVIDER" -eq 1 ]; then
+    wait_for_http "http://127.0.0.1:$PROVIDER_PORT/" "${PROVIDER_WAIT_SECS:-90}" || log "WARNING: rt-mbs-application-provider not reachable yet -- check $LOG_DIR/provider.log"
+    log "  Provider:  http://127.0.0.1:$PROVIDER_PORT/  (login: $PROVIDER_AUTH_USER / $PROVIDER_AUTH_TOKEN)"
+fi

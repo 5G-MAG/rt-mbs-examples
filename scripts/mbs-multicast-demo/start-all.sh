@@ -35,22 +35,22 @@ if [[ "${DEMO_KEEP_RUNNING:-0}" != "1" ]]; then
     reset_demo
 fi
 
-log "=== 1/7 network namespace ==="
+log "=== 1/8 network namespace ==="
 ./00-setup-netns.sh
 
-log "=== 2/7 core NFs and MBS functions ==="
+log "=== 2/8 core NFs and MBS functions ==="
 ./01-start-core-nfs.sh
 ./02-start-mbs-function.sh
 
-log "=== 3/7 media server ==="
+log "=== 3/8 media server ==="
 ./03-start-media-server.sh
 
 if [[ -n "${LIVE_PRESENTATION:-}" ]]; then
-    log "=== 4/7 using the existing presentation $LIVE_PRESENTATION ==="
+    log "=== 4/8 using the existing presentation $LIVE_PRESENTATION ==="
     [[ -f "$MEDIA_DIR/public/$PRESENTATION_PATH" ]] || \
         die "no presentation at $MEDIA_DIR/public/$PRESENTATION_PATH"
 else
-    log "=== 4/7 looping live encoder ==="
+    log "=== 4/8 looping live encoder ==="
     if pgrep -f "live-encoder.sh|ffmpeg -re -fflags .*$LIVE_STREAM_NAME" >/dev/null 2>&1; then
         log "live encoder already running, leaving it alone"
     else
@@ -78,27 +78,38 @@ done
 [[ $manifest_ready -eq 1 ]] || die "the media server never served a usable manifest at
   http://$MEDIA_HOST:$MEDIA_PORT/$PRESENTATION_PATH"
 
-log "=== 5/7 gNB and UE ==="
-./04-start-ran.sh
-
-log "=== 6/7 MBS client (in $NETNS, on the UE's PDU session), application and provider ==="
-./05-start-client-and-app.sh
+# The MBS Session has to exist before the UE attaches. The SMF's test-only join bridge fires at
+# PDU Session Establishment and looks the session up by the TMGI in env.sh; if the session has not
+# been created yet, it finds nothing, logs "no MBS Session Context found for TMGI", and the UE
+# never joins -- the Service Announcement still reaches the client over unicast, so the demo looks
+# half-alive, with no media. Hence: provider, then the session, then the radio.
+log "=== 5/8 application provider ==="
+./05-start-client-and-app.sh --provider-only
 
 if [[ "${MCAST_PROVISION:-1}" == "1" ]]; then
-    log "=== 7/7 MULTICAST service and ingest session, via the provider ==="
-    # The client's API lives inside the network namespace here, so reach it from there.
+    log "=== 6/8 MULTICAST service and ingest session, via the provider ==="
     PRESENTATION_PATH="$PRESENTATION_PATH" SESSION_MAX_BITRATE="$SESSION_MAX_BITRATE" \
-        CLIENT_API="http://127.0.0.1:$MBS_CLIENT_API_PORT/mbs-client-api" \
-        CLIENT_CURL="sudo -n ip netns exec $NETNS curl" \
-        ./06-provision-multicast-service.sh
+        ./06-provision-multicast-service.sh --provision-only
 else
     # start-systems.sh's path: everything up, nothing provisioned, so the service and its Ingest
-    # Session can be created by hand from the provider. Note that the NAS-level join has already
-    # been fired by then (04-start-ran.sh), against the TMGI in env.sh -- so whatever is
-    # provisioned afterwards has to carry that same TMGI to be the session the UE joined.
-    log "=== 7/7 skipped: MCAST_PROVISION=0, provision from the provider yourself ==="
+    # Session can be created by hand from the provider. Create it before the UE attaches, for the
+    # reason above, and give it the TMGI the UE will join.
+    log "=== 6/8 skipped: MCAST_PROVISION=0, provision from the provider yourself ==="
     log "  The session you create must carry TMGI $MCAST_TMGI_MBS_SERVICE_ID"
-    log "  (MCC $MCAST_TMGI_MCC / MNC $MCAST_TMGI_MNC), which is what the UE has joined."
+    log "  (MCC $MCAST_TMGI_MCC / MNC $MCAST_TMGI_MNC), which is what the UE joins at attach."
+fi
+
+log "=== 7/8 gNB and UE ==="
+./04-start-ran.sh
+
+log "=== 8/8 MBS client (in $NETNS, on the UE's PDU session) and application ==="
+./05-start-client-and-app.sh --no-provider
+
+if [[ "${MCAST_PROVISION:-1}" == "1" ]]; then
+    # The client's API lives inside the network namespace here, so reach it from there.
+    CLIENT_API="http://127.0.0.1:$MBS_CLIENT_API_PORT/mbs-client-api" \
+        CLIENT_CURL="sudo -n ip netns exec $NETNS curl" \
+        ./06-provision-multicast-service.sh --activate-only
 fi
 
 log ""
