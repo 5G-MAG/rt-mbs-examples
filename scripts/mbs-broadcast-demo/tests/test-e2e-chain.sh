@@ -101,6 +101,10 @@ restart_gnb() {
 for x in json.load(sys.stdin):
     for e in x.get("extServiceIds", []):
         if e != "urn:e2e:test-service": print(e)'); do
+        # A service advertised only on the announcement channel is learned from the carousel, a few seconds after
+        # the client starts. The client asks MBS5 for nothing it has not been told about, so wait for the service
+        # to be listed before asking it to join, as 06-provision-live-service.sh does.
+        for _ in $(seq 1 45); do curl -s -m 10 http://localhost:3050/api/services | grep -q -F "$ext" && break; sleep 2; done
         curl -s -m 20 -o /dev/null "http://localhost:3050/api/services/activate?external-service-id=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$ext")"
     done
 }
