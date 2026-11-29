@@ -1,0 +1,38 @@
+logger:
+  level: debug
+
+global:
+
+sbi:
+  server:
+    no_tls: true
+  client:
+    no_tls: true
+
+mbstf:
+    # mbstf.pathMtu is left at its 1500 byte default, which is the MTU of every interface these
+    # packets cross here: veth-h into the core's namespace, and tun_bcastue on the UE side.
+    sbi:
+      - addr: 10.44.44.59
+        port: 7777
+    distSessionAPI:
+      - addr: 10.44.44.59
+        port: 7778
+    packetIngest:
+      - addr: 10.44.44.59
+        port: 0
+    httpPushIngest:
+      - addr: 10.44.44.59
+        port: 0
+    totalMaxBitRateSoftLimit: 1000
+    consecutiveIngestFailuresBeforeDeactivate: 5
+    packetModeSchedulingQueueSize: 131072
+    serverResponseCacheControl:
+      - distMaxAge: 60
+        ObjectMaxAge: 60
+
+nrf:
+    sbi:
+      - addr:
+          - 10.44.44.10
+        port: 7777

@@ -45,7 +45,7 @@ the gNB and UE run over a ZeroMQ software radio. Its README lists what to instal
 | [scripts/mbs-broadcast-demo](scripts/mbs-broadcast-demo/README.md) | The whole MBS Broadcast stack, from 5G Core to UE and player |
 | [templates](templates/README.md) | MBS User Services and Ingest Sessions, provisioned from a template |
 | [media-origin](media-origin/) | The configuration of [rt-media-origin](https://github.com/5G-MAG/rt-media-origin) that serves the objects the MBSTF pulls, fixture objects and a test |
-| [mbs-docker-setup](mbs-docker-setup/) | Docker Compose setup for the MBS network functions, an MBS gNB and UE and a test AF/AS; its [Docker Monitor](mbs-docker-setup/README.md#docker-monitor) shows the containers |
+| [mbs-docker-setup](mbs-docker-setup/) | The Broadcast demo in Docker containers, every image built from the repositories |
 | [insomnia](insomnia/) | Insomnia REST API collections, one per network function |
 | [scripts/tmux](scripts/tmux/) | tmux scripts that open several terminals at once |
 | [test](test/) | API tests of the MBSF and the MB-SMF service APIs |

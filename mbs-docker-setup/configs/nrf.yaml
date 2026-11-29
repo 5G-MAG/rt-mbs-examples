@@ -1,0 +1,9 @@
+logger:
+  level: info
+global:
+db_uri: mongodb://10.44.44.2/open5gs
+nrf:
+  sbi:
+    server:
+      - address: 10.44.44.10
+        port: 7777

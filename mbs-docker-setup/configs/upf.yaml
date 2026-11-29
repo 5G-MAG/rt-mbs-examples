@@ -1,0 +1,21 @@
+logger:
+  level: info
+global:
+upf:
+  pfcp:
+    server:
+      - address: 10.44.44.7
+  gtpu:
+    server:
+      - address: 10.44.44.7
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+  mbs:
+    udptunnel:
+      address: 10.44.44.7
+      port: 0
+    multicast_router:
+      activate: true
+      input_interface: lo
+      output_interface: ogstun

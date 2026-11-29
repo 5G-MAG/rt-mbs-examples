@@ -1,0 +1,53 @@
+logger:
+  level: info
+global:
+db_uri: mongodb://10.44.44.2/open5gs
+smf:
+  # The MB-SMF asks an AMF again for the broadcast context of a session after this many seconds when its Create failed,
+  # as when the AMF restarted and no gNB is connected to it yet (the AMF answers 500; TS 29.518 has no code of its own).
+  mbsContextRetryDelay: 2
+  sbi:
+    server:
+      - address: 10.44.44.4
+        port: 7777
+    client:
+      nrf:
+        - uri: http://10.44.44.10:7777
+  pfcp:
+    server:
+      - address: 10.44.44.4
+    client:
+      upf:
+        - address: 10.44.44.7
+  gtpc:
+    server:
+      - address: 10.44.44.4
+  gtpu:
+    server:
+      - address: 10.44.44.4
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+  dns:
+    - 8.8.8.8
+    - 8.8.4.4
+  mtu: 1400
+  info:
+    - s_nssai:
+        - sst: 1
+          sd: 1
+          dnn:
+            - internet
+      tai:
+        - plmn_id:
+            mcc: 001
+            mnc: 01
+          tac: 1
+  # Coverage of this MB-SMF: a broadcast session requested without a service area is delivered here, and an MB-SMF
+  # that has none rejects it (TS 29.518 table 6.5.6.2.2-1 NOTE 1). The demo's Ingest Sessions carry no area.
+  mbsServiceArea:
+    taiList:
+      - plmn_id:
+          mcc: 001
+          mnc: 01
+        tac: 1

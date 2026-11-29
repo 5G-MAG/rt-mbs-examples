@@ -1,0 +1,218 @@
+# The MBS Broadcast demo in containers: 5G Core, MBSF and MBSTF, a media origin, a gNB and a UE over a ZeroMQ radio, the MBS
+# Client and the MBS-aware application in the UE's network namespace, and the application provider.
+#
+#   ./fetch-sources.sh && ./build.sh        once, to build the images from the repositories
+#   docker compose up -d                    then open http://localhost:3050/ and press Play on the service
+#
+# TAG (default latest) selects the images that ./build.sh built.
+
+name: mbs-broadcast
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-open5gs: &open5gs
+  image: ghcr.io/5g-mag/open5gs:${TAG:-latest}
+  restart: "no"
+  logging: *logging
+
+networks:
+  5g-mag:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.44.44.0/24
+
+volumes:
+  db_data:
+  mbsf_cache:
+
+services:
+  db:
+    image: mongo:7.0
+    logging: *logging
+    command: mongod --bind_ip 0.0.0.0 --port 27017
+    networks: { 5g-mag: { ipv4_address: 10.44.44.2 } }
+    volumes: [ "db_data:/data/db" ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ping:1}).ok" ]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  # The subscriber of the UE (the same IMSI, key and slice as the demo): once, with the open5gs-dbctl of the source
+  subscriber:
+    image: mongo:7.0
+    logging: *logging
+    depends_on: { db: { condition: service_healthy } }
+    restart: "no"
+    networks: [ 5g-mag ]
+    volumes: [ "./images/open5gs/src/misc/db/open5gs-dbctl:/dbctl:ro" ]
+    environment: { DB_URI: "mongodb://10.44.44.2/open5gs" }
+    entrypoint: [ "bash", "-c", "until mongosh --quiet --eval 'db.runCommand({ping:1})' \"$$DB_URI\" >/dev/null 2>&1; do sleep 1; done; bash /dbctl remove 001011234567892 >/dev/null 2>&1 || true; bash /dbctl add_ue_with_slice 001011234567892 00000000000000000000000000000000 00000000000000000000000000000000 internet 1 000001" ]
+
+  nrf:
+    <<: *open5gs
+    command: [ "open5gs-nrfd", "-c", "/etc/open5gs/nrf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.10 } }
+    volumes: [ "./configs/nrf.yaml:/etc/open5gs/nrf.yaml:ro" ]
+    depends_on: { db: { condition: service_healthy } }
+
+  ausf:
+    <<: *open5gs
+    command: [ "open5gs-ausfd", "-c", "/etc/open5gs/ausf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.11 } }
+    volumes: [ "./configs/ausf.yaml:/etc/open5gs/ausf.yaml:ro" ]
+    depends_on: [ nrf ]
+
+  udm:
+    <<: *open5gs
+    command: [ "open5gs-udmd", "-c", "/etc/open5gs/udm.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.12 } }
+    volumes: [ "./configs/udm.yaml:/etc/open5gs/udm.yaml:ro" ]
+    depends_on: [ nrf ]
+
+  pcf:
+    <<: *open5gs
+    command: [ "open5gs-pcfd", "-c", "/etc/open5gs/pcf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.13 } }
+    volumes: [ "./configs/pcf.yaml:/etc/open5gs/pcf.yaml:ro" ]
+    depends_on: [ nrf ]
+
+  nssf:
+    <<: *open5gs
+    command: [ "open5gs-nssfd", "-c", "/etc/open5gs/nssf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.14 } }
+    volumes: [ "./configs/nssf.yaml:/etc/open5gs/nssf.yaml:ro" ]
+    depends_on: [ nrf ]
+
+  bsf:
+    <<: *open5gs
+    command: [ "open5gs-bsfd", "-c", "/etc/open5gs/bsf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.15 } }
+    volumes: [ "./configs/bsf.yaml:/etc/open5gs/bsf.yaml:ro" ]
+    depends_on: [ nrf ]
+
+  udr:
+    <<: *open5gs
+    command: [ "open5gs-udrd", "-c", "/etc/open5gs/udr.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.16 } }
+    volumes: [ "./configs/udr.yaml:/etc/open5gs/udr.yaml:ro" ]
+    depends_on: { nrf: { condition: service_started }, db: { condition: service_healthy } }
+
+  # The MB-UPF: a TUN device, and the route of the multicast group the gNB receives on (the demo's 00-setup-netns.sh)
+  upf:
+    <<: *open5gs
+    command: [ "sh", "-c", "ip route replace 239.0.0.0/8 dev eth0; exec open5gs-upfd -c /etc/open5gs/upf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.7 } }
+    cap_add: [ NET_ADMIN ]
+    devices: [ "/dev/net/tun" ]
+    volumes: [ "./configs/upf.yaml:/etc/open5gs/upf.yaml:ro" ]
+    depends_on: [ nrf ]
+
+  smf:
+    <<: *open5gs
+    command: [ "open5gs-smfd", "-c", "/etc/open5gs/smf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.4 } }
+    volumes: [ "./configs/smf.yaml:/etc/open5gs/smf.yaml:ro" ]
+    depends_on: [ nrf, upf ]
+
+  amf:
+    <<: *open5gs
+    command: [ "open5gs-amfd", "-c", "/etc/open5gs/amf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.5 } }
+    volumes: [ "./configs/amf.yaml:/etc/open5gs/amf.yaml:ro" ]
+    depends_on: [ nrf, smf, udm, ausf, pcf, nssf, bsf ]
+
+  mbstf:
+    image: ghcr.io/5g-mag/mbstf:${TAG:-latest}
+    logging: *logging
+    command: [ "-c", "/etc/open5gs/mbstf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.59 } }
+    volumes: [ "./configs/mbstf.yaml:/etc/open5gs/mbstf.yaml:ro" ]
+    depends_on: [ nrf, upf ]
+
+  mbsf:
+    image: ghcr.io/5g-mag/mbsf:${TAG:-latest}
+    logging: *logging
+    command: [ "-c", "/etc/open5gs/mbsf.yaml" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.67 } }
+    volumes: [ "./configs/mbsf.yaml:/etc/open5gs/mbsf.yaml:ro", "mbsf_cache:/var/cache/mbsf" ]
+    depends_on: [ nrf, mbstf ]
+
+  # rt-media-origin, the DASH package of the carousel and the looping live encoders (DEMO_CHANNELS limits them)
+  media-origin:
+    image: ghcr.io/5g-mag/media-origin:${TAG:-latest}
+    logging: *logging
+    environment: { DEMO_CHANNELS: "${DEMO_CHANNELS:-mwc-tv-1}" }
+    networks: { 5g-mag: { ipv4_address: 10.44.44.30 } }
+    ports: [ "3004:3004" ]
+
+  gnb:
+    image: ghcr.io/5g-mag/gnb:${TAG:-latest}
+    logging: *logging
+    command: [ "-c", "/etc/gnb/gnb.yaml", "cu_cp" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.20 } }
+    volumes: [ "./configs/gnb.yaml:/etc/gnb/gnb.yaml:ro" ]
+    depends_on: [ amf ]
+
+  # The UE owns the network namespace the client and the application run in (the demo's ns-gnb)
+  ue:
+    image: ghcr.io/5g-mag/ue:${TAG:-latest}
+    logging: *logging
+    command: [ "/etc/ue/ue.conf" ]
+    networks: { 5g-mag: { ipv4_address: 10.44.44.21 } }
+    cap_add: [ NET_ADMIN ]
+    devices: [ "/dev/net/tun" ]
+    ports: [ "3050:3050" ]
+    volumes: [ "./configs/ue.conf:/etc/ue/ue.conf:ro" ]
+    depends_on: { gnb: { condition: service_started }, subscriber: { condition: service_completed_successfully } }
+
+  client:
+    image: ghcr.io/5g-mag/client:${TAG:-latest}
+    logging: *logging
+    network_mode: "service:ue"
+    cap_add: [ NET_RAW, NET_ADMIN ]
+    volumes: [ "./configs/rt-mbs-client.conf:/etc/mbs-client/rt-mbs-client.conf:ro" ]
+    entrypoint: [ "/usr/bin/tini", "--", "sh", "-c", "until ip -4 addr show tun_bcastue 2>/dev/null | grep -q inet; do sleep 1; done; exec mbs-client /etc/mbs-client/rt-mbs-client.conf" ]
+    depends_on: [ ue ]
+
+  application:
+    image: ghcr.io/5g-mag/application:${TAG:-latest}
+    logging: *logging
+    network_mode: "service:ue"
+    environment: { MBS_CLIENT_HOST: 127.0.0.1, MBS_CLIENT_PORT: "3031", RADIO_HOST: 127.0.0.1, RADIO_PORT: "3011" }
+    entrypoint: [ "/usr/bin/tini", "--", "sh", "-c", "socat TCP-LISTEN:3050,fork,reuseaddr TCP:127.0.0.1:3051 & PORT=3051 exec node app.js" ]
+    depends_on: [ ue ]
+
+  provider:
+    image: ghcr.io/5g-mag/provider:${TAG:-latest}
+    logging: *logging
+    environment:
+      MBSF_HOST: 10.44.44.67
+      MBSF_PORT: "7777"
+      MBSTF_HOST: 10.44.44.59
+      MBSTF_PORT: "7778"
+      PORT: "8091"
+      HOST: 0.0.0.0
+      AUTH_USER: admin
+      AUTH_TOKEN: testtoken123
+    networks: { 5g-mag: { ipv4_address: 10.44.44.40 } }
+    ports: [ "8091:8091" ]
+    depends_on: [ mbsf ]
+
+  # The MBS User Service and its Ingest Session of the on-air channel, and the activation at the client: the demo's
+  # 06-provision-live-service.sh, run once the stack is up
+  provision:
+    image: ghcr.io/5g-mag/media-origin:${TAG:-latest}
+    logging: *logging
+    network_mode: "service:ue"
+    restart: "no"
+    environment:
+      REPOS_ROOT: /opt/repos
+      MEDIA_HOST: media-origin
+      MEDIA_PORT: "3004"
+      PROVIDER_PORT: "8091"
+    entrypoint: [ "/bin/bash", "-c", "/usr/local/bin/docker-provision.sh" ]
+    depends_on: [ provider, client, media-origin ]
