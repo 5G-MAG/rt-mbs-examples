@@ -64,7 +64,7 @@ mkdir -p "$SRC/rt-mbs"
 branch_of() {
     if [ -n "$BRANCH" ]; then echo "$BRANCH"; return; fi
     case "$1" in
-        open5gs|ocudu|srsRAN_Project_mbs|srsRAN_4G_mbs)  echo 5mbs-development ;;
+        open5gs|srsRAN_Project_mbs|srsRAN_4G_mbs)  echo 5mbs-development ;;
         *)                                                echo development ;;
     esac
 }

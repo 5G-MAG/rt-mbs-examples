@@ -53,27 +53,16 @@ MEDIA_ORIGIN_CONFIG="${MEDIA_ORIGIN_CONFIG:-$MEDIA_DIR/media-origin.yaml}"
 # there once; 03-start-media-server.sh does it if node_modules is missing.
 MEDIA_ORIGIN_DIR="${MEDIA_ORIGIN_DIR:-$REPOS_ROOT/rt-media-origin}"
 # The gNB repository is 5G-MAG/srsRAN_Project_mbs (branch 5mbs-development), so that is the directory a plain
-# `git clone` produces and the default here. A checkout of the older rt-srsRAN_Project_mbs name, or of
-# ocudu, is still accepted when no srsRAN_Project_mbs checkout exists.
+# `git clone` produces and the default here. A checkout of the older rt-srsRAN_Project_mbs name is still accepted
+# when no srsRAN_Project_mbs checkout exists.
 if [ -n "${GNB_DIR:-}" ]; then
     :
 elif [ -d "$RAN_ROOT/srsRAN_Project_mbs" ]; then
     GNB_DIR="$RAN_ROOT/srsRAN_Project_mbs"
 elif [ -d "$RAN_ROOT/rt-srsRAN_Project_mbs" ]; then
     GNB_DIR="$RAN_ROOT/rt-srsRAN_Project_mbs"
-elif [ -d "$RAN_ROOT/ocudu" ]; then
-    GNB_DIR="$RAN_ROOT/ocudu"
 else
     GNB_DIR="$RAN_ROOT/srsRAN_Project_mbs"
-fi
-# The option names of the generated gNB configuration differ between the two gNB repositories: 04-start-ran.sh writes
-# those of ocudu and, for GNB_FLAVOR=srsran, rewrites the few that srsRAN_Project_mbs names differently or lacks.
-# The flavor follows the name of the gNB directory unless it is set.
-if [ -z "${GNB_FLAVOR:-}" ]; then
-    case "$(basename "$GNB_DIR")" in
-        ocudu*) GNB_FLAVOR=ocudu ;;
-        *)      GNB_FLAVOR=srsran ;;
-    esac
 fi
 UE_DIR="${UE_DIR:-$RAN_ROOT/srsRAN_4G_mbs}"
 

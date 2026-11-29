@@ -107,7 +107,7 @@ build origin    "$ROOT/rt-media-origin"                     "npm install"
 
 # 4. the demo and the chain test, from the checkout of rt-mbs-examples that was just cloned
 export REPOS_ROOT="$ROOT" RAN_ROOT="$ROOT"
-unset GNB_BIN UE_BIN GNB_FLAVOR GNB_DIR
+unset GNB_BIN UE_BIN GNB_DIR
 EX="$ROOT/rt-mbs/rt-mbs-examples"
 # a failed `demo up` can leave part of the demo running: `./demo down` with the same REPOS_ROOT and RAN_ROOT stops it
 step "demo up" demo-up.log bash -c "cd '$EX' && timeout 900 ./demo up"

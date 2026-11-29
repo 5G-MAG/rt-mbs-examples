@@ -1,9 +1,7 @@
 # gNB configuration of the pre-Release 19 setup: srsRAN_Project_mbs, branch 5mbs-development.
 #
-# 04-start-ran.sh expands this file with the shell, exactly as it expands the heredoc that writes the ocudu
-# configuration, so the variable references below, with their defaults, are the demo's own. The option names are
-# those of srsRAN_Project_mbs; the ocudu file differs in multicast_rx, nof_cell_csi_res, the radio gains,
-# main_pool, f1u_level and broadcast_enabled.
+# 04-start-ran.sh expands this file with the shell, so the variable references below, with their defaults, are the
+# demo's own.
 gnb_id: 1
 
 cu_cp:
