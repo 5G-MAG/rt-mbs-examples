@@ -15,8 +15,7 @@ MEDIA_PUBLIC_DIR=$PWD/public RT_MEDIA_SERVER_CONFIG=$PWD/media-origin.yaml node 
 It listens on all addresses, port 3004 (`HOST` and `PORT` change that).
 
 Docker: build the image from the rt-media-origin checkout (`docker/Dockerfile`), mount `media-origin.yaml` as
-`RT_MEDIA_SERVER_CONFIG` and `public/` as `MEDIA_PUBLIC_DIR`. [`mbs-deployment`](../mbs-deployment/) does this,
-with the paths from `COMPILE_PATH` in its `.env`.
+`RT_MEDIA_SERVER_CONFIG` and `public/` as `MEDIA_PUBLIC_DIR`.
 
 ## Formats
 
