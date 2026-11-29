@@ -1,137 +1,28 @@
 # Tutorial: the whole MBS Broadcast stack
 
-Runs the full 5G MBS Broadcast reference stack from a cold start: network namespace, 5G core,
-MBSF/MBSTF, a media server, a gNB and UE pair (ZMQ RF loopback, no SDR hardware needed),
-rt-mbs-client, and both web portals.
+Runs the 5G MBS Broadcast reference stack on one machine, from a cold start: 5G core, MBSF and MBSTF,
+a media origin, a gNB and UE pair over a ZeroMQ software radio (no radio hardware needed),
+rt-mbs-client and two web portals. Broadcast only; multicast is not covered. The gNB and UE cannot be
+left out: the MBSTF sends through the MB-UPF's GTP-U tunnel, which only a gNB ends.
 
-For the service layer on its own, how an MBS User Service and its Ingest Session are defined and
-what the operating mode changes, see `rt-mbs-examples/templates/README.md`, the MBS User Services
-tutorial. **Its own RAN-free walkthrough is no longer supported** -- see the note at the top of
-that file for why -- so reproduce its steps against a `./start-all.sh` run instead.
-
-**To test the development branches, before the releases exist:** the committed pins point to the release branches (`5mbs` on the
-forks, `main` on the `rt-*` components) and stay there. Section 5 has one table with what to change to run the demo from
-`5mbs-development` and `development`, and section 6 says what was run that way.
-
-**All of it with one command**, from fresh clones of the development branches: `scripts/test-development-branches.sh` (in the directory above
-this one) clones every component, makes the three edits of section 5, builds with the commands of section 2, runs `./demo up` and the chain
-test (with the player check) and stops the demo, and `--soak 110` plays the video every five minutes for that long before it does. It needs
-the prerequisites below and a Playwright install with Chrome, see "Checking the whole chain":
+When everything below is installed and built, from the root of this repository:
 
 ```bash
-PLAYWRIGHT_MODULE=/path/to/node_modules/playwright ./scripts/test-development-branches.sh --root ~/mbs-development-test --soak 110
+./demo up        # starts everything
+./demo down      # stops it and verifies nothing is left
 ```
 
-## Which script
+Then open <http://localhost:3050/> and press **Play** on the service.
 
-| Script | What it does | When |
-|---|---|---|
-| `./start-all.sh` | Everything, gNB and UE included, and provisions a demo service | The full end-to-end |
-| `UE_PRE_CONFIGURATION=1 ./start-all.sh` | The same, but the client finds the Service Announcement through the TS 24.575 pre-configuration object instead of a fixed config block | Showing the specified bootstrap |
-
-`./start-all.sh` resets anything already running first, so it is safe to run twice. `./stop-all.sh`
-stops everything, the encoder included. `./status.sh` shows what is up.
-
-A RAN-free bring-up (`start-bypass-live.sh`/`start-systems.sh`, gNB and UE skipped, MBSTF sending
-straight to loopback) used to exist alongside this. It no longer works: the MBSTF now delivers
-content over the MB-UPF's own GTP-U ingress tunnel rather than plain loopback multicast, and that
-tunnel has no receiving end without a real gNB/UPF. The scripts were removed rather than left in
-place doing nothing -- if you need to test without radio hardware, `./start-all.sh`'s own gNB/UE
-pair already runs over a ZMQ software radio loopback, so no RF hardware is needed either way.
-
-### What "it worked" looks like
-
-After `./start-all.sh` returns, give it a minute and check the logs under `run/logs/`. These are the
-numbers from a healthy run; the exact counts grow with how long it has been up.
-
-| Check | Where | Healthy |
-|---|---|---|
-| The UE is receiving MCCH | `grep -c 'MCCH received' run/logs/ue_bcast.log` | grows steadily, 2 sessions advertised |
-| Broadcast radio bearers wired | `grep -oE 'MRB[0-9]+' run/logs/ue_bcast.log \| sort -u` | two MRBs |
-| Transport blocks decoding | `grep -ci 'crc=OK' run/logs/ue_bcast.log` | thousands, and growing |
-| Objects reaching the client | `grep -c completed run/logs/rt-mbs-client.log` | grows with the carousel |
-| Ingest is healthy | `grep -ciE 'fetch fail\|Not refetching' run/logs/mbstf.log` | `0` |
-| The gNB is not starved | `grep -c 'No space in PDCCH' run/logs/gnb.log` | `0`, or a couple at UE attach |
-
-Then open the player at <http://localhost:3050/>.
-
-If the UE never attaches, that is usually machine load rather than a fault: the ZMQ virtual radio
-misses its deadlines when the box is busy. `UE_TUN_WAIT_SECS` (default 180) is how long the scripts
-wait for the UE's PDU session before giving up.
-
-This is **Broadcast only**. Multicast needs a different gNB/UE test-harness configuration
-(dedicated-RRC `test_only_multicast_g_rnti`/`test_only_multicast_mrb_lcid`, not the plain
-NGAP Broadcast Session Setup path these scripts drive) and is not covered here.
-
-### Checking the whole chain
-
-`tests/test-e2e-chain.sh` drives the demo the way an Application Provider does and checks what every hop logged: the
-provider (`rt-mbs-application-provider`), the MBSF and MBSTF, the MB-SMF, AMF and MB-UPF, the gNB, the UE, the client and
-the player. It needs the demo up (`./demo up`) and uses a throwaway MBS User Service of its own, so the demo's service is
-not touched; it does restart the gNB, the UE, the client and the AMF while it runs.
-
-```bash
-PLAYWRIGHT_MODULE=/path/to/node_modules/playwright ./scripts/mbs-broadcast-demo/tests/test-e2e-chain.sh
-```
-
-| Scenario | What it checks |
-|---|---|
-| 1. create | Ingest Session created at the provider, followed to the MB-SMF, AMF, MB-UPF, gNB (E1AP and F1AP) and the UE's MBS channel |
-| restore, gNB | the gNB restarts with the session active: the AMF sets it up again and the UE has the channel again |
-| restore, AMF | the AMF restarts with the session active: the MB-SMF creates the context again, the gNB sets the session up again |
-| 2. state change | deactivate and activate the distribution session (Nmb10) |
-| 3. release | the teardown reaches the AMF, the MB-UPF, the gNB's DU and the UE |
-| 4, 5. create and release again | the chain sets up and tears down a second time |
-| 6. refused request | a request the chain cannot serve is refused and reaches no hop |
-| 7. player | the demo's own service still plays; needs `PLAYWRIGHT_MODULE` (a Playwright install with Chrome, because Playwright's own Chromium has no H.264) |
-
-It prints `PASS` or `FAIL` per check and `passed N, failed M` at the end. `E2E_RESTART=0` leaves out the gNB restart,
-`E2E_RESTART_AMF=0` the AMF restart, `E2E_WAIT` (default 20 s) is how long each check waits for a log line. The full set is
-50 checks.
-
-Run it on a machine that is not busy. The demo starts one live encoder per channel in `channels.json`; with all four
-channels running on a laptop the load can starve the 5G core: the MBSTF then misses an NRF heartbeat, is de-registered,
-and every release fails with "No MBSTF was found in the network". Point `CHANNELS_FILE` at a copy of `channels.json` with
-the first channel only (`CHANNELS_FILE=/path/to/one-channel.json ./demo up`) when that happens.
-
-With a second AMF of the AMF set, `AMF2=1 AMF2_START=late` for `./demo up` and for the test (51 checks): the demo starts with
-the first AMF only, the test starts the second one after the sessions exist, restarts the first, and checks that the
-MB-SMF creates the contexts again in the second AMF, that the gNB follows the session to it (TS 23.527 clause 8.3.2.4) and
-that the video plays. The second AMF has its own address (`AMF2_NGAP_ADDR`, 10.99.1.1) on NGAP port 38412; the gNB attaches
-to it with `mbs_only: true` (MBS signalling only, no UE is routed to it). The test then reads the logs of both AMFs.
-`AMF2=1` alone starts both AMFs together; the discovery decides which one a new context goes to.
-
-The MB-SMF asks an AMF again for a broadcast context that could not be created after `smf.mbsContextRetryDelay` seconds
-(set to 2 in the generated `smf.yaml`; the specification gives no time, so the operator sets it).
-
-Environment for more detail in the logs: `GNB_BCAST_LOG=true` turns on the gNB's broadcast log, which the checks for the
-gNB read; `UE_LOG_LEVEL` (default `info`) sets the UE's log level, and the UE's MBS channel checks need `info` or a more verbose level.
-
-**A stream that stops after a while.** The chain test lasts a few minutes. `tests/test-soak.sh [MINUTES [INTERVAL]]` leaves the demo up
-and plays the video again every `INTERVAL` minutes (default 5) for `MINUTES` (default 110), with the same check as the last line of the
-chain test: the video advances at least 5 s with readyState >= 3. It needs `PLAYWRIGHT_MODULE` as the chain test does. It prints `PASS`
-or `FAIL` per look and `passed N, failed M`. A machine that was suspended during the run ends it with status 2 and the line `VOID`:
-while the machine sleeps the encoders stop, and the video does not recover until the demo is restarted (see Troubleshooting).
+For the service layer on its own (what an MBS User Service and an Ingest Session are), see
+[MBS User Services](../../templates/README.md).
 
 ## Prerequisites
 
-These scripts **run** a deployment; they build nothing. Everything below has to exist before
-`./demo up` will get anywhere, and `./demo doctor` checks each one and names what is missing.
+These scripts **run** a deployment; they build nothing. `./demo doctor` checks for the commands,
+checkouts, binaries and content below, and names what is missing.
 
 ### 1. System packages
-
-You need **GCC 14 or later**, which comes from the MBSF and MBSTF: both set `cpp_std=gnu++20` in
-their `meson.build`. Check with `gcc --version` rather than going by release number, because a
-distribution's default is often older than its newest available compiler. If yours is older, install
-a newer one alongside it and point the builds at it:
-
-```bash
-sudo apt install g++-14            # or g++-15
-CC=gcc-14 CXX=g++-14 <the build command for each component>
-```
-
-The UE is not the constraint: `srsRAN_4G_mbs` is verified to build on GCC 13, 14 and
-15. Then:
 
 ```bash
 sudo apt install git ninja-build build-essential meson cmake pkg-config \
@@ -144,86 +35,66 @@ sudo apt install git ninja-build build-essential meson cmake pkg-config \
   default-jdk curl wget jq util-linux-extra socat iproute2 ffmpeg python3
 ```
 
-`libspdlog-dev`, `libtinyxml2-dev` and `libgmime-3.0-dev` are the MBS Client's, which asks for them
-by name in its `CMakeLists.txt` and fails at configure time without them. `libyaml-cpp-dev` is the
-gNB's, and is not the same package as `libyaml-dev` above: that one is the C library, which open5gs
-uses, while the gNB (`srsRAN_Project_mbs`) needs the C++ one. `libglibmm-2.4-dev` is required by the MBSTF's
-`libmpdpp` subproject, which asks for `glibmm-2.4` by name; note the 2.4, not the newer 2.68 the
-archive also carries.
+Also needed:
 
-`libcpprest-dev` (with `libssl-dev`, already above) is for `srsRAN_4G_mbs`, whose `srsue` carries the radio status
-API this demo's dashboard reads; it is built by default and fails to link without them. The MBS
-Client needs it too. The
-`libfftw3-dev`, `libmbedtls-dev`, `libboost-program-options-dev`, `libconfig++-dev` and
-`libzmq3-dev` packages are the two srsRAN builds' own, `libzmq3-dev` in particular because both
-the gNB and the UE run over the ZeroMQ software radio here rather than real hardware.
+- **GCC 14.1 or later** for the MBSF and MBSTF (`std::chrono::parse`). Check with `gcc --version`. If yours
+  is older, install a newer one alongside it and point the builds at it:
 
-**Ubuntu 24.04 needs a newer meson than it packages.** `rt-mbs-function` and
-`rt-mbs-transport-function` both declare `meson_version : '>= 1.4.0'`, and 24.04's archive has 1.3.2,
-so both fail at configure with `Meson version is 1.3.2 but project requires >= 1.4.0`. Install a
-current one alongside the distribution's:
+  ```bash
+  sudo apt install g++-14            # or g++-15
+  CC=gcc-14 CXX=g++-14 <the build command for each component>
+  ```
 
-```bash
-sudo apt install pipx && pipx install meson     # or: pip install --user meson
-```
+- **Meson 1.4 or later** for the MBSF and MBSTF. Ubuntu 24.04 packages 1.3.2; Ubuntu 26.04 needs nothing:
 
-Ubuntu 26.04 packages 1.10.1 and needs none of this.
+  ```bash
+  sudo apt install pipx && pipx install meson     # or: pip install --user meson
+  ```
 
-You also need **Node.js 18 or later** (`node --version`), installed with `nodejs npm`. Ubuntu 26.04
-ships v22, which is new enough; on an older distribution whose package is not, use
-[NodeSource](https://github.com/nodesource/distributions) or [nvm](https://github.com/nvm-sh/nvm).
+- **Node.js 18 or later** (`node --version`), from `nodejs npm`.
+- **MongoDB** (7.0 was used) from [MongoDB's repository](https://www.mongodb.com/docs/manual/administration/install-on-linux/):
+  `mongodb-org-server` and `mongodb-mongosh`. Ubuntu's own `mongodb` package is not what Open5GS expects.
+  The demo starts `mongod` and adds the UE's subscriber itself.
+- **sudo**, for the network namespace and the UPF's TUN device. It need not be passwordless: the demo
+  runs `sudo -v` once at the start.
+- At least 2.5 GB of free memory (`DEMO_MIN_FREE_MB` changes the floor).
 
-**MongoDB** is needed separately: the NRF and UDR store their state in it. Ubuntu's own
-`mongodb` package is not what Open5GS expects; install from
-[MongoDB's repository](https://www.mongodb.com/docs/manual/administration/install-on-linux/),
-which provides `mongod` via `mongodb-org-server` and the `mongosh` shell via `mongodb-mongosh`.
-Both are needed: `mongod` to hold the state, `mongosh` because the demo provisions the UE's
-subscriber through it. The scripts start `mongod` if it is installed but inactive, and fail with a
-clear message if either is absent.
-
-The UE's subscriber is provisioned automatically, in `01-start-core-nfs.sh`, using Open5GS's own
-`misc/db/open5gs-dbctl`. There is no manual database step. It is idempotent, so an existing row is
-left untouched and re-running the demo never disturbs a database you have already populated. The
-identity comes from `UE_IMSI`, `UE_KEY` and `UE_OPC` in `env.sh`, which are the same three values
-written into the generated `ue_bcast.conf`, so the USIM and the database cannot drift apart.
-
-The subscriber is provisioned with the S-NSSAI this deployment serves, `UE_SLICE_SST` and
-`UE_SLICE_SD` in `env.sh`, both `1`, matching the AMF, SMF, NSSF and gNB configurations the scripts
-generate. That is checked rather than assumed: a row carrying the right IMSI but a different slice,
-or no `sd` at all, is removed and rewritten. It has to be, because `open5gs-dbctl add` without a
-slice argument produces exactly that row, and a subscriber whose S-NSSAI does not match is
-authenticated and then rejected with `No Allowed-NSSAI` (5GMM cause #62), which reads as a slicing
-misconfiguration rather than a provisioning one.
-
-`sudo` is required, for network-namespace management and the UPF's TUN device. You do **not** need
-passwordless sudo: each entry point calls `sudo -v` once at the start and prompts there if it has
-to, so that the many privileged calls that follow can use `sudo -n` and no component start stalls
-on a password prompt hidden behind tmux. If you already have a cached timestamp, or sudo is
-passwordless, nothing is asked. Running non-interactively with no cached timestamp fails
-immediately with a message saying to run `sudo -v` first, rather than part-way through.
-
-### Checking the build the way someone else will see it
-
-`scripts/check-build-from-clean.sh` clones every component fresh and builds it in a stock container
-with only the packages listed above, so the answer to "can anyone else build this" does not depend on
-what happens to be installed on the machine asking.
-
-```bash
-./scripts/check-build-from-clean.sh --quick      # skips the two srsRAN builds, ~15 min
-./scripts/check-build-from-clean.sh              # everything, ~45 min
-```
-
-It takes the package list out of this README rather than restating it, so a package added above is
-picked up with no edit. Cloning happens outside the container, so a private-repo permission failure
-cannot be mistaken for a missing dependency.
-
-Worth running before telling anyone the stack builds. A local rebuild cannot find an incomplete
-package list, and the list above grew from 38 entries to 43 the first time this was run.
+`scripts/check-build-from-clean.sh --quick` clones the components and builds them in a stock Ubuntu
+container with only the packages above (about 20 minutes; `--quick` leaves out the two srsRAN builds,
+`--image ubuntu:24.04` picks the release), to check this list on a clean machine.
 
 ### 2. The components
 
-Clone and build each of these. They are independent repositories with their own READMEs; the
-build command is repeated here only so you can see the whole job at once.
+Clone each component in this layout, which the scripts expect without any configuration. The branches are
+the release branches: `5mbs` on the forks, whose `main` tracks upstream, and `main`, the default, on the
+others. They carry the work of the development branches once it is merged; until then, section 5 says how
+to run the development branches instead.
+
+```bash
+mkdir -p ~/Repos/rt-mbs
+
+cd ~/Repos
+git clone -b 5mbs https://github.com/5G-MAG/open5gs.git
+git clone -b 5mbs https://github.com/5G-MAG/srsRAN_Project_mbs.git
+git clone -b 5mbs https://github.com/5G-MAG/srsRAN_4G_mbs.git
+git clone https://github.com/5G-MAG/rt-media-origin.git
+
+cd ~/Repos/rt-mbs
+git clone --recurse-submodules https://github.com/5G-MAG/rt-mbs-function.git
+git clone --recurse-submodules https://github.com/5G-MAG/rt-mbs-transport-function.git
+git clone --recurse-submodules https://github.com/5G-MAG/rt-mbs-client.git
+git clone https://github.com/5G-MAG/rt-mbs-application.git
+git clone https://github.com/5G-MAG/rt-mbs-application-provider.git
+git clone https://github.com/5G-MAG/rt-mbs-examples.git
+```
+
+The `-b 5mbs` on `open5gs` and `srsRAN_Project_mbs` is not optional: their `main` tracks upstream and carries
+no MBS work. Several of these repositories are private; a clone that
+fails with a 404 means your account cannot see it (GitHub reports a private repository you cannot see
+as absent). Use an account with access to the 5G-MAG organisation, with an SSH key
+(`git@github.com:5G-MAG/<repo>.git`) or a token.
+
+Build each one:
 
 | Component | Repository | Build |
 |---|---|---|
@@ -237,157 +108,32 @@ build command is repeated here only so you can see the whole job at once.
 | gNB | `srsRAN_Project_mbs` | `cmake -S . -B build -DENABLE_ZEROMQ=ON && cmake --build build -j$(nproc)` |
 | UE | `srsRAN_4G_mbs` | `cmake -S . -B build && cmake --build build -j$(nproc)` |
 
-The origin is `rt-media-origin`, configured by [`media-origin/media-origin.yaml`](../../media-origin/media-origin.yaml)
-(`MEDIA_ORIGIN_CONFIG`), serving `media-origin/public/` (`MEDIA_DIR`) on `$MEDIA_HOST:$MEDIA_PORT` (127.0.0.1:3004
-unless set). The configuration declares the format of everything served instead of taking it from the file
-extension; [how to declare yours](../../media-origin/README.md#formats). It needs an rt-media-origin with the
-`output.defaultContentType` option, which is on its `development` branch until that reaches `main`.
-
-The `git submodule update` and `meson subprojects update` steps on the three components that carry
-dependencies of their own are there so a rebuild is correct after changing branches, without anyone
-having to remember a cleanup step.
-
-They are needed because **meson does not update a subproject directory that already exists**: an
-existing checkout silently wins over the `.wrap` file. So a tree built once on one branch keeps that
-subproject when you switch, the `.wrap` is ignored, and the build then fails with errors that read as
-though the component itself is broken. A real example: `rt-5gc-service-consumers` on one branch uses
-`red_mbs_service_area` and `UpdateRspData`, which exist only in the open5gs revision its sibling wrap
-names, so a stale `subprojects/open5gs` produces `has no member named 'red_mbs_service_area'` from
-code that is perfectly consistent with the wrap it was meant to build against. Git submodules go stale
-across a branch switch in the same way.
-
-`meson subprojects update` checks each subproject out at the revision its wrap names. It is a no-op on
-a fresh clone, reporting `Not used.` before `meson setup` clones them itself, so the same command is
-correct whether you are building for the first time or the tenth. If you have local changes inside a
-subproject it stashes them rather than discarding them, recoverable with `git stash pop` in that
-directory; `--reset` would throw them away, which is why it is not used here.
-
-`ENABLE_ZEROMQ=ON` on the gNB is what lets it use the `device_driver: zmq` in this demo's
-`gnb.yaml`. It is the default in `srsRAN_Project_mbs` and in `srsRAN_4G_mbs`; the flag is spelled out so that the
-command stays correct if the default changes, and the ZeroMQ radio is compiled only when it is on, so
-having `libzmq3-dev` installed does not cover it.
-
-`srsRAN_4G_mbs`'s own README covers its two extra dependencies, cpprestsdk and OpenSSL, in more
-detail.
-
-Clone each from its development branch: `5mbs-development` on the three forks, `development` on the six `rt-mbs-*` components and on `rt-media-origin`. **Where you put them matters**: the scripts expect open5gs and
-the two srsRAN forks directly under one root, and the six MBS components one level deeper in
-`rt-mbs/`. Cloning them all side by side gives a layout the defaults do not describe, so from a
-machine with nothing on it:
-
-```bash
-mkdir -p ~/Repos/rt-mbs
-
-cd ~/Repos
-git clone -b 5mbs-development https://github.com/5G-MAG/open5gs.git
-git clone -b 5mbs-development https://github.com/5G-MAG/srsRAN_Project_mbs.git
-git clone -b 5mbs-development https://github.com/5G-MAG/srsRAN_4G_mbs.git
-git clone -b development https://github.com/5G-MAG/rt-media-origin.git
-
-cd ~/Repos/rt-mbs
-git clone -b development --recurse-submodules https://github.com/5G-MAG/rt-mbs-function.git
-git clone -b development --recurse-submodules https://github.com/5G-MAG/rt-mbs-transport-function.git
-git clone -b development --recurse-submodules https://github.com/5G-MAG/rt-mbs-client.git
-git clone -b development https://github.com/5G-MAG/rt-mbs-application.git
-git clone -b development https://github.com/5G-MAG/rt-mbs-application-provider.git
-git clone -b development https://github.com/5G-MAG/rt-mbs-examples.git
-```
-
-That produces exactly the tree in section 3, so no variable needs setting. Only the three repositories
-shown with `--recurse-submodules` have any: MBSF, MBSTF and the MBS Client. If you already cloned one
-of those without it, run `git submodule update --init --recursive` in it before building.
-
-**The `-b 5mbs-development` on open5gs and `srsRAN_Project_mbs` is not optional.** Both are forks whose `main` tracks upstream and
-carries no MBS work; `5mbs-development` is the branch the broadcast chain in this tutorial runs on, and the AMF,
-MB-SMF, MB-UPF and gNB fixes the end-to-end check below depends on are on it. In `srsRAN_Project_mbs` the difference is total, so a
-plain `git clone` there produces a gNB that builds and then cannot do MBS. `srsRAN_4G_mbs` already defaults to the branch
-its MBS work is on, and section 6 lists the exact branches and commits that were tested together.
-
-The six `rt-mbs-*` components are cloned from `development`, where the compliance fixes of this tutorial have been merged; `rt-media-origin` from
-`development` too: the option the demo's origin configuration uses is only there.
-
-**Several of these repositories are private.** If a clone fails with a 404 rather than a permission
-message, that is what it means: GitHub reports a repository you cannot see as absent, not as
-forbidden. It is not a wrong URL. You need an account with access to the 5G-MAG organisation and
-either an SSH key, in which case use the `git@github.com:5G-MAG/<repo>.git` form, or a credential
-helper holding a token with `repo` scope.
-
-Put them somewhere else if you prefer, and set `REPOS_ROOT`, or the individual variables, as section 3
-describes.
-
-The two Node components also need their configuration in place: `cp .env.example .env` in each,
-and set `AUTH_TOKEN` in the provider's, which refuses to start without one. `05-start-client-and-app.sh`
-writes both `.env` files itself when it runs, so for the demo alone `npm install` is enough.
+Do not build while the demo runs: a loaded machine keeps the UE from attaching.
 
 ### 3. Telling the scripts where everything is
 
-The defaults assume the repositories are checked out under `$HOME/Repos`, with the MBS ones
-grouped in a `rt-mbs/` sub-directory and the rest beside it. That grouping is the one part of the
-layout that is not obvious, so the whole expected tree is below. It is one machine's habit, not a
-requirement: every path here has a variable that moves it.
-
-```
-$HOME/Repos/                                REPOS_ROOT
-├── open5gs/                                OPEN5GS_DIR
-├── rt-media-origin/                        MEDIA_ORIGIN_DIR
-├── srsRAN_Project_mbs/                     GNB_DIR      (RAN_ROOT, defaults to REPOS_ROOT)
-│   └── build/apps/gnb/gnb                  GNB_BIN
-├── srsRAN_4G_mbs/                          UE_DIR
-│   └── build/srsue/src/srsue               UE_BIN
-└── rt-mbs/                                 RTMBS_ROOT   (note the extra level)
-    ├── rt-mbs-function/                    MBSF_DIR
-    ├── rt-mbs-transport-function/          MBSTF_DIR
-    ├── rt-mbs-client/                      CLIENT_DIR
-    │   └── build/mbs-client                CLIENT_BIN
-    ├── rt-mbs-application/                 APP_DIR
-    ├── rt-mbs-application-provider/        PROVIDER_DIR
-    └── rt-mbs-examples/                    this repository
-        └── media-origin/                   MEDIA_DIR
-```
-
-`./demo doctor` checks those directories and three binaries. The other components are
-run from inside their own checkouts, so they need no separate binary path.
-
-Content lives outside this tree and is covered in section 4: `$MWC_CONTENT_ROOT/$DEMO_STREAM`
-(required) and `$CONTENT_ROOT` (optional), both defaulting under `$HOME/MWC_TV_RADIO`.
-
-If yours are elsewhere:
+The defaults are the layout above: `REPOS_ROOT` is `$HOME/Repos` and `RTMBS_ROOT` is
+`$REPOS_ROOT/rt-mbs`. To keep the components elsewhere:
 
 ```bash
 cp local.env.example local.env     # in this directory; it is gitignored
 ```
 
-and set what differs. `REPOS_ROOT` alone is enough when they are grouped; individual variables
-(`MBSF_DIR`, `GNB_BIN`, and so on) cover a component that sits somewhere the roots do not
-explain. Environment variables work too, and win over `local.env`:
+and set `REPOS_ROOT`, or an individual variable (`MBSF_DIR`, `GNB_BIN`, and so on) for a component that
+sits somewhere else. Environment variables work too and win over `local.env`:
 
 ```bash
 REPOS_ROOT=/srv/code ./demo up
 ```
 
-`./demo doctor` lists every checkout and binary it cannot find, and names the variable that moves
-each one, so a wrong layout is caught before anything starts.
+`./demo doctor` lists every checkout and binary it cannot find, and names the variable that moves it.
 
 ### 4. Content
 
-Nothing is downloadable and nothing is assumed to be on the machine. `./demo up` needs one thing and can use
-another.
+Nothing is downloadable. `./demo up` needs one thing and can use another.
 
 **Required: a DASH package at `$MWC_CONTENT_ROOT/$DEMO_STREAM`**, by default `~/MWC_TV_RADIO/dash/tv_1`.
-`03-start-media-server.sh` copies it into the origin and builds the carousel from it; without it `./demo up`
-stops with `content not found`. Make one from your own video (any file ffmpeg reads, with video and audio):
-
-```bash
-mkdir -p /path/to/my-package && cd /path/to/my-package
-ffmpeg -y -i /path/to/your-video.mp4 -t 30 \
-       -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 50 -keyint_min 50 -sc_threshold 0 \
-       -c:a aac -b:a 128k \
-       -f dash -seg_duration 2 -use_template 1 -use_timeline 1 manifest.mpd
-
-MWC_CONTENT_ROOT=/path/to DEMO_STREAM=my-package ./demo up     # or set both in local.env
-```
-
-Without a video, generate a test pattern instead:
+Without it `./demo up` stops with `content not found`. Generate a test pattern:
 
 ```bash
 mkdir -p ~/MWC_TV_RADIO/dash/tv_1 && cd ~/MWC_TV_RADIO/dash/tv_1
@@ -398,14 +144,15 @@ ffmpeg -y -f lavfi -i testsrc2=size=1280x720:rate=25 \
        -f dash -seg_duration 2 -use_template 1 -use_timeline 1 manifest.mpd
 ```
 
-Keep the package short: the carousel built from it must fit `INGEST_MAX_BITRATE` (see Troubleshooting).
+To use your own video, replace the two `-f lavfi -i ...` inputs with `-i /path/to/your-video.mp4`, and set
+`MWC_CONTENT_ROOT` and `DEMO_STREAM` (or put both in `local.env`). Keep the package short: the carousel
+built from it must fit `INGEST_MAX_BITRATE` (see Troubleshooting).
 
 **Optional: source clips at `$CONTENT_ROOT`**, by default `~/MWC_TV_RADIO`, named as the `source` fields of
-`channels.json` say: `TV_1.mp4`, `TV_2.mp4`, `TV_3.mp4`, `RADIO.mp4`. They feed the looping live encoders; without
-them `live-encoder.sh` generates a test pattern with a tone. To use your own, set `CONTENT_ROOT` to a folder with
-files of those names (or edit `channels.json`), or `LIVE_SOURCE_MEDIA` for one file. A radio channel uses only the
-audio. rt-media-origin ships the same four clips in its `content-sources/` (Git LFS, about 570 MB):
-`CONTENT_ROOT="$MEDIA_ORIGIN_DIR/content-sources"`. To generate test clips:
+`channels.json` say: `TV_1.mp4`, `TV_2.mp4`, `TV_3.mp4`, `RADIO.mp4`. They feed the looping live encoders;
+without them each encoder generates a test pattern with a tone. rt-media-origin ships the same four clips in
+its `content-sources/` (Git LFS, about 570 MB): `CONTENT_ROOT="$MEDIA_ORIGIN_DIR/content-sources"`. To
+generate test clips instead:
 
 ```bash
 mkdir -p ~/MWC_TV_RADIO && cd ~/MWC_TV_RADIO
@@ -417,47 +164,23 @@ for f in TV_1 TV_2 TV_3 RADIO; do
 done
 ```
 
-`channels.json` is the line-up: four channels, all encoded and served by the origin; `onAir` decides which are
-carried over the radio as their own MBS User Service. One is on air by default, to keep the load down; the comment
-in `channels.json` says what was checked with two. `DEMO_CHANNELS` limits the run to the channel ids it names
-(space or comma separated), worth doing where the UE struggles to attach:
+`channels.json` is the line-up: four channels, all encoded and served by the origin; `onAir` decides which
+are carried over the radio as their own MBS User Service, and one is by default. `DEMO_CHANNELS` limits the
+run to the channel ids it names, which helps where the UE struggles to attach:
 
 ```bash
-DEMO_CHANNELS=mwc-tv-1 ./start-all.sh      # or: DEMO_CHANNELS=mwc-tv-1 ./demo up
+DEMO_CHANNELS=mwc-tv-1 ./demo up
 ```
 
 ### 5. Release pins and the pins for testing
 
-What is committed points at the release branches: `5mbs` on the three forks, `main` on the `rt-*` components. That is what a release
-uses and it stays so. The work this demo needs is on the development branches and not yet on the release ones, so to test it, point
-everything at the development branches **before the build**, as in this table. Nothing else changes.
-
-| What | Release (committed, the goal) | For testing | How |
-|---|---|---|---|
-| `open5gs` | branch `5mbs` | branch `5mbs-development` | `git clone -b 5mbs-development` (section 2) |
-| `srsRAN_Project_mbs` (gNB) | `5mbs` | `5mbs-development` | `git clone -b 5mbs-development` |
-| `srsRAN_4G_mbs` (UE) | `5mbs` | `5mbs-development` | `git clone -b 5mbs-development` |
-| `rt-media-origin`, `rt-mbs-function`, `rt-mbs-transport-function`, `rt-mbs-client`, `rt-mbs-application`, `rt-mbs-application-provider`, `rt-mbs-examples` | `main` | `development` | `git clone -b development` (section 2) |
-| `rt-mbs-function/subprojects/open5gs.wrap` | `revision = 5mbs` | `revision = 5mbs-development` | edit the file (first command below) |
-| `rt-mbs-function/subprojects/rt-5gc-service-consumers.wrap` | `revision = main` | `revision = development` | edit the file (first command below) |
-| `rt-mbs-transport-function/subprojects/rt-libflute.wrap` | `revision = main` | `revision = development` | edit the file (second command below) |
-| `rt-mbs-transport-function/subprojects/open5gs.wrap` | `revision = bbc-patches` | `revision = bbc-patches` | no change: the BBC-patched open5gs has no release and development variant |
-| submodules: `rt-common-shared` (MBSF, MBSTF), `lib/libflute` (MBS Client) | the commit the submodule records | the same commit | no change: `git submodule update --init --recursive` follows the recorded commit |
-| `rt-mbs-function/subprojects/rt-5gc-service-consumers/subprojects/open5gs.wrap` | `revision = 5mbs` | no change | none needed: meson uses the `open5gs` of the MBSF's own wrap, and no `open5gs` directory is cloned inside it |
-
-The three rows marked "edit the file" are the only edits; `scripts/development-pins.sh` makes them, and both
-`scripts/test-development-branches.sh` and `scripts/check-build-from-clean.sh` source it, so the table and the scripts are changed together.
-The other wraps (`freeDiameter`, `libtins`, `usrsctp`,
-`prometheus-client-c`, `libmpdpp`, `libxmlplusplus`) name a fixed tag or an upstream branch and are the same for a release and for testing.
-
-Built as committed, they do not compile:
-`MBSNcgi.cc: 'mb_smf_sc_ncgi_set_plmn_id_len' was not declared` and
-`MBSMFMBSSession.cc: ... has no member named 'red_mbs_service_area'` for the MBSF, and
-`FecOtiHelper.cc: 'kDefaultFecRedundancyLevel' is not a member of 'LibFlute'` for the MBSTF.
-
-Built with the release pins, the two do not compile, because that work is not on `5mbs` and `main` yet (observed 2026-11-23,
-`rt-mbs-function` `87bed08`, `rt-mbs-transport-function` `e33b245`; the errors are above). Edit the `revision` of those three wraps to
-the "For testing" column **before** the build; the run of section 6 was built that way:
+The wraps committed in the MBSF and the MBSTF name the release branches (`5mbs` on the forks, `main` on the
+`rt-*` components), which is what the clone block of section 2 gets: nothing is edited. The work this demo
+needs is on the development branches and not yet on the release ones, so until it is merged the MBSF and the
+MBSTF do not compile that way (`'kDefaultFecRedundancyLevel' is not a member of 'LibFlute'` for the MBSTF,
+`has no member named 'red_mbs_service_area'` for the MBSF). To run the development branches instead, clone
+them (`-b 5mbs-development` on the forks, `-b development` on the others) and, before the build, point three
+wraps at them:
 
 ```bash
 cd ~/Repos/rt-mbs/rt-mbs-function && \
@@ -467,319 +190,178 @@ cd ~/Repos/rt-mbs/rt-mbs-transport-function && \
 sed -i 's/^revision = main$/revision = development/' subprojects/rt-libflute.wrap
 ```
 
-`rt-5gc-service-consumers`, `rt-libflute` and `rt-common-shared` are not cloned by you: they arrive as meson subprojects and a git
-submodule, and follow from the wraps once you do the next step.
-
-**Then rebuild, and do not skip the refresh.** Switching branches changes the `.wrap` files but not the
-subproject directories already on disk, and meson will not touch a subproject directory that exists, so
-the old revision silently stays. The build commands in section 2 already begin with
-`git submodule update --init --recursive` and, for MBSF and MBSTF, `meson subprojects update`, which is
-exactly why. Use them rather than calling `meson setup` directly:
-
-```bash
-cd ~/Repos/rt-mbs/rt-mbs-function && \
-git submodule update --init --recursive && \
-meson subprojects update && \
-rm -rf build && meson setup build && ninja -C build
-```
-
-Every line is chained with `&&` on purpose. Pasted as separate lines, a shell can run some and not
-others, and the failure is easy to miss: if `ninja` begins part-way through, at something like
-`[4057/4342]` rather than near `[1/...]`, then `rm -rf build` did not take effect and the build will
-reproduce whatever it failed on before.
-
-Skipping it produces errors that look like a broken component and are not. A real example: MBSF with
-`subprojects/open5gs` left on `5mbs`, while its wrap names a revision that has the attribute, fails with
-`'OpenAPI_ext_mbs_session_t' has no member named 'red_mbs_service_area'`, from
-`rt-5gc-service-consumers` code that is correct against the open5gs revision its wrap names.
-
-**If that error survives the refresh, delete the subprojects instead.** `meson subprojects update`
-only works on a subproject that is still a clean git checkout tracking its wrap. Where one has lost
-that, it prints `Cannot update subproject with no wrap file`, warns that the subproject "could have
-been left in conflict state", changes nothing, and the build fails exactly as before. Deleting the
-wrap subprojects makes meson clone them again at the revision the wrap names, which does not depend on
-the state they were in:
-
-```bash
-cd ~/Repos/rt-mbs/rt-mbs-function && \
-git submodule update --init --recursive && \
-rm -rf build subprojects/open5gs subprojects/rt-5gc-service-consumers && \
-meson setup build && ninja -C build
-```
-
-Only the wrap subprojects are deleted. `subprojects/rt-common-shared` is a git submodule rather than a
-wrap, so the first line is what handles it and it must not be removed. This costs a re-clone of
-open5gs, which is why it is the fallback rather than the everyday command.
-
-
-This section exists only while the release branches lack that work. When they carry it, the committed pins are the ones to use, the
-"For testing" column and the three edits are no longer needed, and this section should be deleted, not updated to name the next one.
+`scripts/development-pins.sh` makes the same three edits for the test scripts, which clone the development
+branches (section 6). When the release branches carry the work, delete this section.
 
 ### 6. What was tested together
 
-`scripts/test-development-branches.sh` gave 50 of 50 on the chain test on 2026-11-25 (Ubuntu 26.04.1 LTS, one machine, one AMF, the default
-line-up of four channels): every component cloned fresh from GitHub at the commits below, the three wrap edits of section 5, the build commands
-of section 2, `./demo up`, then the chain test, whose last check played the video (`currentTime` advancing, readyState 4). Played again
-afterwards, the video advanced 15.03 s in 15 s at 960x540. The soak (`--soak`, see "Checking the whole chain") was not run on these commits.
+The development branches, which the release branches take over when they are merged, were tested.
+`scripts/test-development-branches.sh` passed on 2026-11-29 (Ubuntu 26.04.1 LTS, GCC 15.2, one machine, one
+AMF, the default line-up of four channels): every component cloned fresh from GitHub at the commits below,
+the three edits of section 5, the build commands of section 2, `./demo up`, then the chain test, 50 of 50,
+whose last check played the video. The compilers ran through a warm ccache. The soak was not run on these
+commits.
+
+The package list of section 1 was checked the same day with `scripts/check-build-from-clean.sh`: on Ubuntu
+26.04 every component built in a stock container (45 minutes), on Ubuntu 24.04 every component but the gNB
+and the UE (`--quick`, 20 minutes).
 
 | Repository | Branch | Commit |
 |---|---|---|
 | open5gs | `5mbs-development` | `50ba8ccb24` |
 | srsRAN_Project_mbs (gNB) | `5mbs-development` | `bd999cb212` |
 | srsRAN_4G_mbs (UE) | `5mbs-development` | `ad983eeefd` |
+| rt-media-origin | `development` | `bd49ad4cb9` |
 | rt-mbs-function | `development`, wraps edited | `87bed08e80` |
 | rt-mbs-transport-function | `development`, wraps edited | `e07c16740e` |
 | rt-mbs-client | `development` | `5650448770` |
 | rt-mbs-application | `development` | `5518aa224d` |
-| rt-mbs-application-provider | `development` | `c550c756f6` |
-| rt-mbs-examples | `development` | `92e5bdb991`, plus the commits that added the scripts of this section |
-
-The scripts are those of this repository at the commit that holds this README. The content is the demo's own. The media origin of the run above
-was the Express mock server; it is now `rt-media-origin` (`development`, `bd49ad4`; the `output.defaultContentType` option is not on `main` yet),
-and the chain test passed 50 of 50 with it on 2026-11-27 in an existing build tree, not from fresh clones, so the commits above are not claimed for it.
+| rt-mbs-application-provider | `development` | `8610dbd64f` |
+| rt-mbs-examples | `development` | `a3564ffcf5` |
 
 A different combination may work; this is the one that was run.
 
 ## Running it
 
 ```bash
-cd rt-mbs-examples/scripts/mbs-broadcast-demo
-./start-all.sh
+./demo doctor      # will it start here? changes nothing
+./demo up          # about a minute; runs the seven steps of scripts/mbs-broadcast-demo/start-all.sh
+./demo status      # what is up
+./demo logs        # lists the logs; ./demo logs <name> tails one
+./demo down        # stops everything and verifies nothing is left
 ```
 
-This runs, in order:
+`./demo up` ends by printing the URLs:
 
-| # | Script | What it does |
+- **Player and dashboard:** <http://localhost:3050/>. The service, *5G-MAG.TV 1*, is listed under the
+  **MBS Client** tab; press **Play** and the **MBS Application** tab plays it.
+- **Application provider:** <http://127.0.0.1:8091/>, login `admin` / `testtoken123`.
+- **Media origin:** <http://127.0.0.1:3004/tv_1_live/manifest.mpd>.
+
+The logs are in `scripts/mbs-broadcast-demo/run/logs/`. Each step can also be run alone from
+`scripts/mbs-broadcast-demo/`, for example `./04-start-ran.sh` to restart the gNB and UE.
+
+### What "it worked" looks like
+
+Give it a minute after `./demo up`, then, from `scripts/mbs-broadcast-demo/`, check the logs. These are the
+numbers of a healthy plain run; the counts grow with uptime, and the chain test restarts the gNB and adds
+sessions, so they differ after it.
+
+| Check | Where | Healthy |
 |---|---|---|
-| 00 | `00-setup-netns.sh` | Creates the `ns-gnb` network namespace + veth pair (idempotent; `--teardown` removes it) |
-| 01 | `01-start-core-nfs.sh` | NRF, AUSF, UDM, UDR, PCF, NSSF, BSF, then UPF, SMF, AMF |
-| 02 | `02-start-mbs-function.sh` | MBSTF, then MBSF |
-| 03 | `03-start-media-server.sh` | Copies the demo DASH content into `media-origin/public/`, (re)generates its object-manifest carousel, starts `rt-media-origin` serving that tree |
-| 04 | `04-start-ran.sh` | gNB and UE, both inside `ns-gnb`, over a ZMQ RF loopback |
-| 05 | `05-start-client-and-app.sh` | rt-mbs-client + rt-mbs-application (both inside `ns-gnb`) + a socat relay so the dashboard is reachable from outside the namespace, and rt-mbs-application-provider on the host |
-| 06 | `06-provision-live-service.sh` | What `start-all.sh` calls per on-air channel: creates the live DASH MBS User Service and its Ingest Session through the application provider (OBJECT_STREAMING, the presentation manifest as entry point), then asks the MBS Client to join it |
-| 06 | `06-provision-broadcast-service.sh` | The alternative, run on its own: a `servType: BROADCAST` User Service with a CAROUSEL/PULL Ingest Session from the media server, TMGI auto-allocated, through MBSF's own API |
+| The UE is receiving MCCH | `grep -c 'MCCH received' run/logs/ue_bcast.log` | grows steadily, 2 sessions advertised |
+| Broadcast radio bearers wired | `grep -oE 'MRB[0-9]+' run/logs/ue_bcast.log \| sort -u` | two MRBs |
+| Transport blocks decoding | `grep -ci 'crc=OK' run/logs/ue_bcast.log` | thousands, and growing |
+| Objects reaching the client | `grep -c completed run/logs/rt-mbs-client.log` | grows with the carousel |
+| Ingest is healthy | `grep -ciE 'fetch fail\|Not refetching' run/logs/mbstf.log` | `0` |
+| The gNB is not starved | `grep -c 'No space in PDCCH' run/logs/gnb.log` | `0`, or a couple at UE attach |
 
-Each script can also be run on its own (e.g. `./04-start-ran.sh` to restart just the RAN
-after editing a config) -- they're idempotent about already-running components and check
-their own prerequisites (`wait_for_tcp`/`wait_for_http` on the thing they depend on) rather
-than assuming a fixed startup order was followed.
+If the UE never attaches, that is usually machine load rather than a fault (see Troubleshooting).
 
-When it finishes, `start-all.sh` prints the URLs. The dashboard needs a few minutes after
-step 06 before the service shows up -- the announcement carousel repeats every 10s, but a
-small object still needs two source symbols to complete, and on a software-radio loopback
-(no real RF, no HARQ retransmission for broadcast) that can take several repetitions before
-both land cleanly. Give it 3-5 minutes before concluding something's wrong, watching
-`run/logs/rt-mbs-client.log` for `"ingested announcement bundle"`.
+### Checking the whole chain
 
-Once the service shows up under the dashboard's own Services list, it is not played
-automatically -- activate it once (this is the same thing the dashboard's own "Play" button
-does):
+`tests/test-e2e-chain.sh` drives the demo the way an Application Provider does, with a throwaway MBS User
+Service of its own (create, restart the gNB and the AMF, deactivate and activate, release, a refused
+request), and checks what every hop logged, from the provider to the player. With the demo up, from the
+root of this repository:
 
 ```bash
-curl "http://localhost:3050/api/services/activate?external-service-id=<the service's own extServiceId, URL-encoded>"
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright ./scripts/mbs-broadcast-demo/tests/test-e2e-chain.sh
 ```
 
-This joins the actual content Distribution Session; give it several more minutes for the
-carousel (157 objects at this demo's own conservative bitrate, see Troubleshooting below) to
-deliver the manifest and enough segments for playback to start. Watch progress with:
+`PLAYWRIGHT_MODULE` is a Playwright install with Google Chrome (Playwright's own Chromium has no H.264),
+used by the last check, which plays the video. The test prints `PASS` or `FAIL` per check and
+`passed N, failed M`; the full set is 50 checks. `E2E_RESTART=0` leaves out the gNB restart,
+`E2E_RESTART_AMF=0` the AMF restart, and `E2E_WAIT` (default 20 s) is how long each check waits for a log
+line. Run it on a machine that is not busy, and leave `UE_LOG_LEVEL` at its default, `info`: the UE's
+checks read its `info` lines.
+
+`tests/test-soak.sh [MINUTES [INTERVAL]]` leaves the demo up and plays the video again every `INTERVAL`
+minutes (default 5) for `MINUTES` (default 110). A machine suspended during the run ends it with status 2
+and the line `VOID`.
+
+To clone, build, run and test all of it from nothing, on the development branches (section 5), in one
+command:
 
 ```bash
-watch -n5 'curl -s http://localhost:3050/api/content | python3 -m json.tool'
-```
-
-```bash
-./status.sh      # health check of every component + the provisioned session's own state
-./stop-all.sh    # stop everything (add --netns to also remove the network namespace)
+PLAYWRIGHT_MODULE=/path/to/node_modules/playwright ./scripts/test-development-branches.sh --root ~/mbs-development-test
 ```
 
 ## UE pre-configuration for 5MBS (TS 24.575)
 
-By default the client learns the Service Announcement channel from a deployment-fixed block in its
-generated config: the address, port and TSI are written straight into `rt-mbs-client.conf`. That
-works, but it is not how a UE is meant to find out.
+By default the client learns the Service Announcement channel from a block fixed in its generated
+config. The specified way is a UE pre-configuration object, which the demo can use instead:
 
-3GPP TS 24.575 defines a pre-configuration object for exactly this. Clause 4: *"If the UE is
-pre-configured with information related to services using MBS, the UE can discover and receive data
-for services by using the provisioned configuration."* Per PLMN it carries the TMGIs on which the
-service announcement is available, each with its USD, the TMGIs carrying the services themselves,
-NR-ARFCNs, and a default DNN and S-NSSAI pair.
+TS 24.575 V18.3.0 clause 4: "If the UE is pre-configured with information related to services using MBS, the UE can discover and receive data for services by using the provisioned configuration."
 
-To run the demo that way instead:
+To run the demo that way:
 
 ```bash
-UE_PRE_CONFIGURATION=1 ./start-all.sh
+UE_PRE_CONFIGURATION=1 ./demo up
 ```
 
-That makes `05-start-client-and-app.sh` write the object to `run/configs/ue-pre-configuration.json`,
-**remove** the deployment-fixed `announcement_channel` block from the client's config, and point the
-client at the object. The client then acquires the announcement from the object alone. In the log:
-
-```
-rt-mbs-client: UE pre-configuration loaded from .../ue-pre-configuration.json: 1 PLMN(s)
-rt-mbs-client: UE pre-configuration provisions the service announcement on TMGI ... (PLMN 00101)
-DistributionSessionReceiver: announcement-channel.sdp activating FLUTE session 232.0.0.1:3000 tsi=1
-rt-mbs-client: acquired the service announcement for service ... from the UE pre-configuration
-```
-
-Two things about the generated object are worth knowing:
-
-- **The USD is a real bundle entity.** TS 26.517 clause 5.3.1A requires that *"The Content-Type
-  header of the entity shall be multipart/related"*, so the object's `usd` leaf carries a
-  multipart/related entity whose root part is the User Service Descriptions document and whose
-  second part is the SDP for this deployment's announcement channel. That is the same channel the
-  fallback block describes, written the way the specification expects to find it.
-- **The TMGI is illustrative here.** A real deployment fixes the TMGI in advance, which is the whole
-  point of pre-configuration. This demo's MBSF allocates TMGIs when it creates the session, so no
-  fixed value can be the real one, and the client acquires the announcement from the USD beside it.
-  The value is written in `05-start-client-and-app.sh`; it has the structure TS 23.003 clause 30.2
-  gives for an MBS TMGI, six hexadecimal digits of MBS Service ID, a three-digit MCC, then a two- or
-  three-digit MNC.
-
-Both paths are exercised: `./start-all.sh` runs the fallback path, `UE_PRE_CONFIGURATION=1
-./start-all.sh` runs the specified one, and either delivers the same content.
-
-The object can also be read and replaced while the client runs, which is what TS 24.575 clause 6.4's
-*"Access Types: Get, Replace"* on `PLMNList` allows:
+The demo writes the object to `scripts/mbs-broadcast-demo/run/configs/ue-pre-configuration.json`, removes
+the fixed `announcement_channel` block from the client's config and points the client at the object.
+`rt-mbs-client.log` then says `acquired the service announcement for service ... from the UE
+pre-configuration`. The dashboard now lists the Service Announcement Channel as a service too: press
+**Play** on *5G-MAG.TV 1*. The TMGI in the object is illustrative: a real deployment fixes it in advance,
+while this demo's MBSF allocates it when it creates the session. The object can be read while the client
+runs, and **UE Pre-configuration** in the dashboard shows it:
 
 ```bash
 sudo ip netns exec ns-gnb curl -s http://127.0.0.1:3031/mbs-client-api/x-5gmag-ue-pre-configuration
 ```
 
-`rt-mbs-application` shows the same object under its **UE Pre-configuration** tab.
-
-## Why this exists, not the older `scripts/tmux/` tutorial scripts
-
-`scripts/tmux/mbs-function-tutorial/mbs-function-tutorial.sh` covers only the backend NFs
-(NRF..AMF, MBSTF, MBSF) with hardcoded paths from a different machine's checkout, and
-assumes the gNB/UE/RAN side, the network namespace, and both web portals are started some
-other way. This demo needed all of that scripted and reproducible from nothing, so it's a
-separate, self-contained set of scripts rather than an edit to that one -- see this
-project's own commit discipline on confining a diff to what an item actually needs.
-
-## Why `INGEST_MAX_BITRATE` defaults to 500 Kbps, not this content's own ~9 Mbps requirement
-
-`env.sh`'s `INGEST_MAX_BITRATE` governs the Distribution Session's own real on-air
-transmission rate -- independently of `CAROUSEL_REPETITION_MS`, which only controls how
-often each object gets refetched from the media server, not how fast MBSTF actually hands
-data to the gNB. Measured on this rig: at `10 Mbps` (this content's own naive
-"repeat everything every 30s" requirement), the gNB's own RLC queue backed up by several
-megabytes within seconds and PDSCH CRC failures climbed above 90% -- **not because of a
-decode bug, but because this demo's own software-radio loopback (no real RF, ordinary
-development hardware) cannot keep up with that much real-time MBS scheduling.** Lowering
-the cap to `500 Kbps` (and `CAROUSEL_REPETITION_MS` to a matching, much slower refetch
-cadence) eliminated the drops and CRC failures entirely, repeatably. If you raise this value for a beefier
-host or real RF hardware, watch `run/logs/gnb.log` for `"Dropped SDU"` and back off if you
-see it.
-
 ## Troubleshooting
 
-- **`meson setup` of the MBSF stops with `Failed to fetch branch TSG111-Rel18 from the 5G_APIs repository` and `Failed to generate
-  OpenAPI model`.** The MBSF's configure step downloads `jmustache-1.16.jar` from `repo1.maven.org` and clones the 3GPP API
-  repository `https://forge.3gpp.org/rep/all/5G_APIs.git` (branch `TSG111-Rel18`) to generate the OpenAPI bindings, so it needs
-  both hosts. It happened once on 2026-11-24 as `Recv failure: Connection reset by peer` from `forge.3gpp.org` and went away on
-  the next attempt: run the same build command again. A build with no access to those hosts will not get past this step.
-- **After the machine was suspended (laptop lid closed) with the demo running, the player says `dash error: 32 No streams to play`,
-  and the MBS Client holds the manifest and the init segments but no media chunk.** From the logs of one occurrence: the live
-  encoder's media time did not advance during the suspend (24 minutes of media after 2 hours and 5 minutes of wall-clock time,
-  a lag equal to the 1 hour 40 minutes of the gap in `mbstf.log`), while the segment timeline of the manifest is tied to the wall
-  clock. Every new segment is then already past its availability window (the end of the segment plus the 24 segments of the
-  manifest window), and the MBSTF gives up on it at once (`Request timed out` in `mbstf.log`, with no request reaching the media
-  server). The lag never closes, so it does not recover by itself. Stop the demo with `./demo down`, start it again with
-  `./demo up`, and do not suspend the machine while the demo runs. This was not reproduced on purpose.
-- **The core stops answering on the loaded machine (`No MBSTF was found in the network`, or releases that fail).** See
-  "Checking the whole chain": the NRF de-registers an NF that misses its heartbeat, and the encoders can starve it. Stop
-  the other work or run one channel (`CHANNELS_FILE`).
-- **The AMF cannot bind `10.99.0.1:38412`.** NetworkManager can take the host end of the veth pair (`veth-h`) for its own
-  and give it a LAN address. `00-setup-netns.sh` marks it unmanaged (`nmcli device set veth-h managed no`) when NetworkManager
-  runs; on a checkout without that, run the command by hand and then `./00-setup-netns.sh`.
-- **A restarted gNB or AMF does not get the session back.** The gNB's DU and CU-UP must be connected before it can take the
-  session, so the AMF repeats the request after `amf.mbs.reestablish_after` seconds (3 in the generated `amf.yaml`).
-  The UE needs a restart after the gNB (the ZeroMQ radio), the client after the UE, and the client has to be asked for the
-  service again (`GET /api/services/activate?external-service-id=...` on port 3050); `tests/test-e2e-chain.sh` does all of
-  this itself.
-- **The radio is fine but the client receives nothing.** The symptom is
-  `run/logs/rt-mbs-client.log` staying short with no `Received new FDT` lines, while
-  `run/logs/ue_bcast.log` shows MCCH receptions and thousands of CRC-OK decodes, and the
-  provisioning step ends with `no cached service with external service id ...`.
+Logs are in `scripts/mbs-broadcast-demo/run/logs/`.
 
-  The one diagnostic that settles it is what is actually on the wire:
+- **`./demo up` stops with `content not found`.** The DASH package of section 4 is missing.
+- **The UE does not attach** (`tun_bcastue got no address within Ns`; `ue_bcast.log` stays empty and
+  `gnb.log` shows no RACH). The ZeroMQ radio misses its deadlines on a busy machine: stop other work, never
+  build while the demo runs, let the load settle, and run one channel (`DEMO_CHANNELS=mwc-tv-1 ./demo up`).
+  If `ue.log` shows `PDU Session Establishment successful`, the UE only attached late: raise
+  `UE_TUN_WAIT_SECS` (default 180).
+- **Releases fail with `No MBSTF was found in the network`.** On a loaded machine the MBSTF missed an NRF
+  heartbeat and was de-registered. Same cure as above.
+- **The player says `dash error: 32 No streams to play` after the machine was suspended.** The encoders
+  stop while it sleeps and the video does not recover: `./demo down`, `./demo up`, and do not suspend
+  the machine while the demo runs.
+- **The radio is fine but the client receives nothing** (`rt-mbs-client.log` stays short; `ue_bcast.log`
+  shows MCCH and thousands of `crc=OK`). Look at what is on the wire:
 
   ```bash
   sudo timeout 10 ip netns exec ns-gnb tcpdump -i tun_bcastue -n udp
   ```
 
-  A healthy run carries traffic to **both** `232.0.0.1:3000`, the Service Announcement, and
-  `232.0.0.2`, the content. Seeing only the content means the announcement channel is not
-  transmitting, so the client has nothing to learn the service from however healthy the radio is.
-  Restart from a clean state:
+  A healthy run carries traffic to both `232.0.0.1:3000`, the Service Announcement, and `232.0.0.2`, the
+  content. With the content only, the announcement is not being sent: start again from a clean state, as
+  in the next item.
+- **`SSM 232.0.0.2 is already used by another Distribution Session`, `Maximum number of MBS Sessions[20]
+  reached` in `upf.log`, or a dashboard that lists an old service.** A previous run left state behind:
 
   ```bash
-  ./stop-all.sh
-  sudo rm -rf run/state run/mbsf-cache
-  ./start-all.sh
+  ./demo down
+  sudo rm -rf scripts/mbs-broadcast-demo/run/state scripts/mbs-broadcast-demo/run/mbsf-cache
+  ./demo up
   ```
 
-  Do **not** use `run/logs/mbsf.log`'s `MBS User Data Ingest Session [USER SERVICE ANNOUNCEMENT
-  CHANNEL] does not exist` as the tell. That line appears in healthy runs too, and mistaking it for
-  the cause sends you after the wrong thing.
+- **`Carousel maximum bit rate exceeded` in `mbstf.log`.** The content is too large for
+  `CAROUSEL_REPETITION_MS` and `INGEST_MAX_BITRATE` (`env.sh`; for example you pointed `DEMO_STREAM` at a
+  longer package). Raise either and run `./03-start-media-server.sh` again from `scripts/mbs-broadcast-demo/`.
+- **The AMF cannot bind `10.99.0.1:38412`.** NetworkManager took the host end of the veth pair.
+  `00-setup-netns.sh` tells it to leave `veth-h` alone; if yours did not, run
+  `sudo nmcli device set veth-h managed no` and then `./00-setup-netns.sh`.
+- **`meson setup` of the MBSF stops with `Failed to fetch branch TSG111-Rel18`.** Its configure step
+  downloads from `repo1.maven.org` and clones `forge.3gpp.org/rep/all/5G_APIs.git`, so it needs both hosts.
+  A connection reset there once went away on a second attempt: run the build command again.
+- **The MBSF or the MBSTF fails to build after you switched branches, with errors that read as a broken
+  component** (`has no member named 'red_mbs_service_area'`). Meson does not update a subproject
+  directory that exists. Delete the wrap subprojects so it clones them again at the revision of the wrap:
 
-- **"SSM 232.0.0.2 is already used by another Distribution Session"** during provisioning: a
-  previous run's session is still registered. Same fix as above.
-
-- **"tun_bcastue never got an address"** (`04-start-ran.sh`/`05-start-client-and-app.sh`):
-  the UE didn't attach. Check `run/logs/ue_bcast.log` for NAS/RRC failures and
-  `run/logs/gnb.log` for the corresponding cell-side view. A stale gNB or UPF process left
-  running from a previous, differently-configured run is the most common cause -- run
-  `./stop-all.sh` first.
-- **`tun_bcastue got no address within Ns`** but `run/logs/ue.log` shows `PDU Session Establishment
-  successful`: the UE attached, just later than the wait allowed. Raise `UE_TUN_WAIT_SECS` in
-  `env.sh` (default 180) and re-run, or continue from `./05-start-client-and-app.sh` by hand, since
-  the earlier steps are still up.
-- **The UE never reaches random access at all** -- `run/logs/ue_bcast.log` stays empty, the
-  UE's own `run/logs/ue.log` stops at `Attaching UE...`, and `run/logs/gnb.log` shows no RACH:
-  check the machine's load average before looking at anything else. The gNB and UE are joined
-  by a ZMQ virtual radio and both sides must keep up with the sample rate in real time, so on
-  a loaded machine the link simply never carries a preamble. Observed on an 8-core machine: at
-  a load average of 16-21 (a parallel `ninja` build alongside the demo) the UE never attached
-  across three consecutive attempts; with the same binaries at a load average of about 3 it
-  attached first time. Do not build and run the demo at once, and give the machine a moment to
-  settle after a build before starting. If the machine is simply small, cut the encoder load with
-  `DEMO_CHANNELS` (see Content above) rather than retrying.
-- **UPF "Maximum number of MBS Sessions[20] reached"** (`run/logs/upf.log`): the UPF was
-  never restarted across many test sessions and accumulated stale MBS session contexts.
-  `./stop-all.sh` followed by `./start-all.sh` gives it a clean slate; there is no live
-  "forget old sessions" API for this today.
-- **Ingest Session creation returns no `Location` header** (`06-provision-broadcast-service.sh`):
-  read `run/logs/mbsf.log` around the request time. A TMGI collision or a stuck previous
-  session (SMF doesn't restart when MBSF/MBSTF do) both show here; a full `./stop-all.sh &&
-  ./start-all.sh` clears both.
-- **"Carousel maximum bit rate exceeded"** (`run/logs/mbstf.log`): the content's real byte
-  total no longer fits `CAROUSEL_REPETITION_MS`/`INGEST_MAX_BITRATE` in `env.sh` (e.g. you
-  pointed `DEMO_STREAM` at larger content). `03-start-media-server.sh` computes and checks
-  this bound itself before writing the carousel file and refuses to write one that would
-  overrun it -- raise `CAROUSEL_REPETITION_MS` (slower repetition) or `INGEST_MAX_BITRATE`
-  (and pass the same higher value through to `06-provision-broadcast-service.sh`) and
-  re-run `03-start-media-server.sh`.
-- **Dashboard shows the old/wrong service, or nothing**: give it the ~10-15s carousel
-  repetition window mentioned above first. If it's still stale, the announcement carousel
-  may be serving a *different*, older ingest session's announcement that never got cleaned
-  up -- check `run/mbsf-cache/` for more than one entry, and prefer a full restart over
-  trying to delete just one stale session live.
-
-## Running without the RAN: no longer supported
-
-This demo used to offer a RAN-free bring-up (`start-bypass-live.sh`/`start-systems.sh`): the same
-service chain with no gNB or UE, MBSTF sending the content straight to its SSM group on loopback
-for rt-mbs-client to join there. It was useful for testing the service layer -- provider, MBSF,
-MBSTF, client, application -- without needing the radio stack up at all.
-
-It has been removed, not fixed, because the mechanism it relied on no longer exists: MBSTF now
-delivers content over the MB-UPF's own GTP-U ingress tunnel rather than sending a second,
-plain-multicast copy on loopback. That tunnel is only terminated by a real UPF/gNB pair, so a
-run with no RAN component receives nothing -- confirmed with a packet capture on loopback during
-a bypass run, showing only the tunnelled (GTP-U, port 2152) traffic and no plain multicast copy.
-
-If you want to test the service layer without radio *hardware*, `./start-all.sh` already covers
-that: its gNB and UE run over a ZMQ software-radio loopback, not real RF, so no SDR or antenna is
-needed either way -- only the RAN-free option (skipping the gNB/UE processes entirely) is gone.
+  ```bash
+  cd ~/Repos/rt-mbs/rt-mbs-function && \
+  git submodule update --init --recursive && \
+  rm -rf build subprojects/open5gs subprojects/rt-5gc-service-consumers && \
+  meson setup build && ninja -C build
+  ```

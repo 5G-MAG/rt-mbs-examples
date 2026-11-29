@@ -5,7 +5,7 @@
 #
 # In this order, each step the one the demo README describes (scripts/mbs-broadcast-demo/README.md):
 #   1. clones every component at its development branch: 5mbs-development on open5gs, srsRAN_Project_mbs and srsRAN_4G_mbs, development on
-#      the six rt-mbs-* components and on rt-media-origin (section 2), and records the commit of each in ROOT/test-logs/commits.txt
+#      the six rt-mbs-* components and on rt-media-origin (the clone block of section 2, which names the release branches), and records the commit of each in ROOT/test-logs/commits.txt
 #   2. points the three wraps at the development branches (section 5); --release-pins leaves them as committed
 #   3. builds every component with the commands of section 2
 #   4. ./demo up, tests/test-e2e-chain.sh (50 checks, the last one plays the video in Chrome), and ./demo down
@@ -15,7 +15,7 @@
 # scripts/check-build-from-clean.sh is the other check: it only builds, in a stock container. Run this one on a machine that is not busy and
 # is not suspended while it runs.
 #
-#   --root DIR         where everything is cloned and built; it has to be empty or not exist (the layout of README section 3)
+#   --root DIR         where everything is cloned and built; it has to be empty or not exist (the layout of README section 2)
 #   --release-pins     do not point the wraps at the development branches (when the release branches carry the work)
 #   --no-build         clone and pin only (a quick look at what would be tested)
 #   --soak MINUTES     see step 5
@@ -69,7 +69,7 @@ if command -v ccache >/dev/null; then
 fi
 export GIT_TERMINAL_PROMPT=0
 
-# 1. clones, the layout of README section 3: open5gs, the two srsRAN forks and rt-media-origin directly under ROOT, the six rt-mbs-* components in ROOT/rt-mbs
+# 1. clones, the layout of README section 2: open5gs, the two srsRAN forks and rt-media-origin directly under ROOT, the six rt-mbs-* components in ROOT/rt-mbs
 clone() { # repo parent branch [git clone options]
     local repo="$1" parent="$2" branch="$3"; shift 3
     git clone --quiet -b "$branch" "$@" "$GITHUB_BASE/$repo.git" "$parent/$repo" || return 1

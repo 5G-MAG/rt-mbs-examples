@@ -36,6 +36,8 @@ Section 4 of the [broadcast demo README](../scripts/mbs-broadcast-demo/README.md
 
 ## Test
 
+From the root of this repository, with `MEDIA_ORIGIN_DIR` set as above:
+
 ```
 MEDIA_ORIGIN_DIR=<your rt-media-origin checkout> node media-origin/test/media-origin.test.js
 ```
