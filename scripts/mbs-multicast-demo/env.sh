@@ -35,7 +35,7 @@ _DEMO_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ------------------------------------------------------------------------------------
 REPOS_ROOT="${REPOS_ROOT:-$HOME/Repos}"
 RTMBS_ROOT="${RTMBS_ROOT:-$REPOS_ROOT/rt-mbs}"
-RAN_ROOT="${RAN_ROOT:-$REPOS_ROOT}"                 # parent of srsRAN_Project_mbs / srsRAN_4G_mbs
+RAN_ROOT="${RAN_ROOT:-$REPOS_ROOT}"                 # parent of ocudu / srsRAN_4G_mbs
 
 # Each is overridable on its own, not only through the roots: checkouts are not always all
 # in one place, and a contributor working on one component often has that one elsewhere.
@@ -45,8 +45,32 @@ MBSF_DIR="${MBSF_DIR:-$RTMBS_ROOT/rt-mbs-function}"
 CLIENT_DIR="${CLIENT_DIR:-$RTMBS_ROOT/rt-mbs-client}"
 APP_DIR="${APP_DIR:-$RTMBS_ROOT/rt-mbs-application}"
 PROVIDER_DIR="${PROVIDER_DIR:-$RTMBS_ROOT/rt-mbs-application-provider}"
+# The content tree (03-start-media-server.sh's copied VOD package, the carousel manifest, and
+# live-encoder.sh's/live-carousel.sh's ffmpeg output) always lives under here, at $MEDIA_DIR/public
+# -- true for both values of MEDIA_ORIGIN_BACKEND below, since only the process serving that tree
+# differs. express-mock-media-server itself is also still used directly by this repo's own test/
+# suite, independent of this demo.
 MEDIA_DIR="${MEDIA_DIR:-$RTMBS_ROOT/rt-mbs-examples/express-mock-media-server}"
-GNB_DIR="${GNB_DIR:-$RAN_ROOT/srsRAN_Project_mbs}"
+# rt-media-origin (5G-MAG/rt-media-origin): the generic config-driven origin that
+# 03-start-media-server.sh points at $MEDIA_DIR/public when MEDIA_ORIGIN_BACKEND=rt-media-origin.
+# A separate top-level checkout, like open5gs/the two srsRAN forks, not one of the six rt-mbs-*
+# components: it is a shared reference-tools repository, not MBS-specific. Unused, and its checkout
+# not required, when MEDIA_ORIGIN_BACKEND=legacy.
+MEDIA_ORIGIN_DIR="${MEDIA_ORIGIN_DIR:-$REPOS_ROOT/rt-media-origin}"
+# Which server 03-start-media-server.sh starts to serve $MEDIA_DIR/public:
+#   legacy (default)  -- this repository's own express-mock-media-server. No MEDIA_ORIGIN_DIR
+#                        checkout needed.
+#   rt-media-origin   -- 5G-MAG/rt-media-origin, generic and config-driven (see above). The
+#                        default stays legacy while that repository is not yet public, so a
+#                        fresh clone of this one runs without it.
+# Both serve the same directory the same way at the same $MEDIA_HOST:$MEDIA_PORT, so every other
+# script (start-all.sh, status.sh, 06-provision-*.sh, live-encoder.sh, live-carousel.sh) is
+# unaffected by which one is running.
+MEDIA_ORIGIN_BACKEND="${MEDIA_ORIGIN_BACKEND:-legacy}"
+# The gNB repository is 5G-MAG/ocudu (branch 5mbs), so that is the directory a plain
+# `git clone` produces and the default here. The srsRAN-based 5G-MAG/srsRAN_Project_mbs is
+# deprecated and no longer accepted.
+GNB_DIR="${GNB_DIR:-$RAN_ROOT/ocudu}"
 UE_DIR="${UE_DIR:-$RAN_ROOT/srsRAN_4G_mbs}"
 
 # Binaries (built positions, not an `install/` staging tree -- matches how every one of
@@ -57,6 +81,10 @@ UE_DIR="${UE_DIR:-$RAN_ROOT/srsRAN_4G_mbs}"
 # touching the others. To run MBSTF under AddressSanitizer, for example:
 #   MBSTF_BUILD=.../rt-mbs-transport-function/build-asan \
 #   ASAN_OPTIONS=detect_leaks=0:log_path=/tmp/asan ./start-all.sh
+#
+# An MBSTF built against the Release 19 uplift of Open5GS (Open5GS 2.8) reads the SBI part of its configuration in the
+# form the other network functions use, so start it with MBSTF_CONFIG_FORM=uplift (the default, legacy, is the form of
+# the earlier builds); see 02-start-mbs-function.sh.
 OPEN5GS_BUILD="${OPEN5GS_BUILD:-$OPEN5GS_DIR/build}"
 MBSTF_BUILD="${MBSTF_BUILD:-$MBSTF_DIR/build}"
 MBSF_BUILD="${MBSF_BUILD:-$MBSF_DIR/build}"
@@ -94,6 +122,9 @@ VETH_NS=veth-g          # ns-gnb end
 VETH_ROOT_ADDR=10.99.0.1
 VETH_NS_ADDR=10.99.0.2
 VETH_PREFIX=30
+# AMF2=1 (a second AMF of the AMF set): its NGAP address, on the registered NGAP port 38412, and the gNB's end of it
+AMF2_NGAP_ADDR=10.99.1.1
+AMF2_NGAP_NS_ADDR=10.99.1.2
 
 # 5GC control-plane addresses (loopback, root namespace)
 NRF_ADDR=127.0.0.10
@@ -135,7 +166,7 @@ MEDIA_PORT=3004
 
 # Content: MWC TV/Radio DASH package this demo carousels. Read-only source; scripts copy
 # from here, never write into it.
-MWC_CONTENT_ROOT="$HOME/MWC_TV_RADIO/dash"
+MWC_CONTENT_ROOT="${MWC_CONTENT_ROOT:-$HOME/MWC_TV_RADIO/dash}"
 # Source file the looping live encoder (live-encoder.sh) plays on repeat, and the name of the
 # presentation it writes under the media server's public directory. Both are named here rather
 # than inside that script so the bypass demo's ingest session and its encoder cannot disagree
@@ -143,6 +174,12 @@ MWC_CONTENT_ROOT="$HOME/MWC_TV_RADIO/dash"
 # one variable instead of editing a script.
 LIVE_SOURCE_MEDIA="${LIVE_SOURCE_MEDIA:-$HOME/MWC_TV_RADIO/TV_1.mp4}"
 LIVE_STREAM_NAME="${LIVE_STREAM_NAME:-tv_1_live}"
+# Directory holding the source clips the channel line-up names, and the line-up itself. Every
+# channel in it is encoded and served by the origin; the ones marked onAir are also carried over
+# the radio as their own MBS User Service. The same four channels, under the same names, are in
+# rt-mbms-examples' and rt-dvb-i-examples' own channels.json.
+CONTENT_ROOT="${CONTENT_ROOT:-$HOME/MWC_TV_RADIO}"
+CHANNELS_FILE="${CHANNELS_FILE:-$DEMO_ROOT/channels.json}"
 # The demo distributes the full tv_1 package: 157 objects, ~33 MB.
 #
 # Trimmed variants (tv_1_short, tv_1_micro) previously stood in for it because the full package
@@ -150,7 +187,7 @@ LIVE_STREAM_NAME="${LIVE_STREAM_NAME:-tv_1_live}"
 # starved its own largest objects. Both causes have since been fixed in the transport function
 # (FDT instances are retained across a carousel repetition, and the transmit window no longer
 # inverts for the largest objects), so the reason for cutting the content down no longer applies.
-DEMO_STREAM=tv_1
+DEMO_STREAM="${DEMO_STREAM:-tv_1}"
 # maxContBitRate governs the Distribution Session's own real on-air transmission-rate
 # cap, independent of CAROUSEL_REPETITION_MS (which only controls how often MBSTF
 # refetches each object from origin, not the transmitter's own pacing). Found live this
@@ -161,7 +198,7 @@ DEMO_STREAM=tv_1
 # scheduling (greedy, picks the highest MCS/code rate that fits the pending bytes) --
 # that scheduling choice itself was the deeper problem: its own content-session CRC
 # failure rate ran close to 50% live, independent of bitrate. Fixed properly in
-# srsRAN_Project_mbs (mbs_session_fallback_scheduler.cpp: honouring
+# the gNB (mbs_session_fallback_scheduler.cpp: honouring
 # scheduler_mbs_session_expert_config's own mbs_use_fixed_mcs, fixed at MCS 18 -- a
 # deliberate middle point, not a table lookup, chosen and verified live rather than
 # guessed): CRC success measured at 94% (33/35) with this fix, versus ~50% before.
@@ -238,11 +275,34 @@ GNB_EXTRA_ARGS="${GNB_EXTRA_ARGS:-cu_cp}"
 # that is busy, or one whose ZMQ virtual radio is competing for CPU, can take considerably longer, so
 # this is a configuration option rather than a fixed bound.
 UE_TUN_WAIT_SECS="${UE_TUN_WAIT_SECS:-180}"
+# The NR cell the gNB serves, and the frequency the MBSF announces for it (mbsf.nrParameters, TS 26.517
+# V18.6.0 table 5.2.9-2: freqBandIndicator and aRFCNValue). One value, used by both.
+NR_BAND="${NR_BAND:-3}"
+NR_DL_ARFCN="${NR_DL_ARFCN:-368500}"
+# How long 04-start-ran.sh waits for the gNB's DU to report it has started before starting the UE.
+GNB_READY_WAIT_SECS="${GNB_READY_WAIT_SECS:-60}"
+
+# The UE's subscriber identity. These three are written into the generated ue_bcast.conf AND used to
+# provision the subscriber in the UDR's MongoDB, so a single definition keeps the two from drifting:
+# a UE whose IMSI is not in the database is rejected at registration with "PLMN not allowed", which
+# reads as a radio or PLMN misconfiguration rather than as a missing database row.
+# Test credentials only. All-zero K/OPc is what the soft USIM in ue_bcast.conf has always used.
+UE_IMSI="${UE_IMSI:-001011234567892}"
+UE_KEY="${UE_KEY:-00000000000000000000000000000000}"
+UE_OPC="${UE_OPC:-00000000000000000000000000000000}"
+
+# The S-NSSAI the subscriber is provisioned with. It must match what 01-start-core-nfs.sh writes
+# into the AMF, SMF and NSSF configurations and what 04-start-ran.sh writes into the gNB, all of
+# which are sst 1 / sd 1 here. A subscriber whose slice does not match is authenticated and then
+# rejected with "No Allowed-NSSAI" (5GMM cause #62), which reads as a slicing problem rather than a
+# provisioning one.
+UE_SLICE_SST="${UE_SLICE_SST:-1}"
+UE_SLICE_SD="${UE_SLICE_SD:-000001}"
 
 # MBS User Service / Ingest Session identity for this demo
 DEMO_SERVICE_EXT_ID="https://mwc-tv-radio.ebu.io/services/${DEMO_STREAM}"
-DEMO_SERVICE_NAME="MWC TV 1"
-DEMO_SERVICE_DESC="MWC demo TV channel, carouselled from rt-mbs-examples/express-mock-media-server"
+DEMO_SERVICE_NAME="5G-MAG.tv 1"
+DEMO_SERVICE_DESC="5G-MAG demo TV channel, carouselled from the demo's media origin"
 
 # UE pre-configuration for 5MBS (3GPP TS 24.575). When 1, the client is given the
 # pre-configuration object instead of the deployment-fixed announcement_channel block, and

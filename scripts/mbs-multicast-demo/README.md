@@ -3,13 +3,13 @@
 The Multicast sibling of `../mbs-broadcast-demo/`. Same cold start: network namespace, 5G core,
 MBSF/MBSTF, a media server, a gNB and UE pair over ZMQ RF loopback (no SDR hardware), rt-mbs-client
 and both web portals. What differs is what the 5GC is asked to build, and it is worth reading the
-next two sections before running anything, because this demo does **not** reach decoded video and
-the reason is not a fault in these scripts.
+next two sections before running anything: the demo needs three components on their multicast
+branches, and two test-only bridges stand in for what the standards leave undefined.
 
-## Read this first: what this demo reaches, and where it stops
+## Read this first: what this demo reaches
 
-Multicast is not further along than Broadcast in this stack; it is further along in the *control
-plane* and not yet arrived in the *user plane*. Concretely, this demo exercises, all for real:
+This demo exercises the whole Multicast chain for one UE, all for real except the two bridges listed
+under "What is real and what is not":
 
 1. an MBS User Service provisioned as `servType: MULTICAST` through the provider and the MBSF;
 2. a Multicast MBS Session created at the MB-SMF, identified by a TMGI the AF chose;
@@ -18,55 +18,47 @@ plane* and not yet arrived in the *user plane*. Concretely, this demo exercises,
 4. a UE join, correlated against that real MBS Session;
 5. authorization of that join against real MBS subscription data served by the UDM from the UDR;
 6. a real `PDUSessionResourceModifyRequestTransfer` relayed to the gNB over NGAP;
-7. the gNB creating a CU-CP MBS Session, Distribution Setup, E1AP MC Bearer Context Setup, and
-   sending a real RRC Reconfiguration carrying the G-RNTI (and, with the MRB options this demo
-   sets, an MRB);
-8. the UE accepting that reconfiguration and blind-searching DCI formats 4_1 and 4_2 on that
-   G-RNTI.
+7. the gNB creating a CU-CP MBS Session, Distribution Setup with the AMF (which asks the MB-SMF with
+   `Nmbsmf_MBSSession_ContextUpdate`), E1AP MC Bearer Context Setup, F1AP Multicast Context Setup and
+   Multicast Distribution Setup, and sending a real RRC Reconfiguration carrying the G-RNTI and the MRB;
+8. the UE accepting that reconfiguration and receiving PDCCH with DCI format 4_1 and PDSCH on that
+   G-RNTI, which the gNB schedules with a HARQ process and a new data indicator per transmission;
+9. the multicast MRB of the UE delivering the MBSTF's FLUTE packets to the MBS Client, which stores
+   the DASH segments, and the application's player playing them.
 
-It stops there. In the one recorded live run of this chain the UE's PDCCH searches came back
-`crc=KO` throughout, because the test-only bridge delivers the G-RNTI configuration and not a
-scheduled PDSCH grant: the gNB has a separate, already-recorded gap in sourcing the multicast
-session's QoS flows, and until that is closed nothing is transmitted on the G-RNTI to decode. So
-the player will not show multicast video. Everything up to and including step 8 is checkable, and
-that is what this demo is for.
+It has been run end to end on the Release 19 line with the components of the next section
+(`ocudu` `feature/mbs-multicast` `5ce3beeb8b`, `srsRAN_4G_mbs` `feature/mbs-multicast` `d9d1f03be`,
+`open5gs` `feature/mbs-multicast` `c0423f77c`): every PDSCH on the multicast G-RNTI decoded at the UE,
+the MBS Client stored the media segments of the multicast service, and the player played the stream.
 
-**Status of these scripts themselves: written, not yet run end to end.** They are derived from the
-Broadcast demo's scripts, which are exercised routinely; every file here that is unchanged from
-that demo is proven, and the changed parts (this README, `env.sh`'s own MBS Multicast section,
-`01-start-core-nfs.sh`'s subscription and SMF blocks, `04-start-ran.sh`'s gNB bridge block,
-`06-provision-multicast-service.sh`, `start-all.sh`) have been syntax-checked and, for the MongoDB
-update, tested directly against the live database, but the whole has not been run as one. Expect to
-debug it the first time.
+The demo drives one UE in one RRC state. "One UE, one RRC state" below says what that leaves out.
 
 ## Read this second: it needs three branches the Broadcast demo does not
 
 This is the part most likely to waste your afternoon. The Broadcast demo runs against each
-component's `feature/mbs-compliance-fixes`. This one cannot: three of the binaries it starts need
-their `feature/mbs-multicast` branch, because the code it drives exists only there.
+component's Broadcast branch. This one cannot: three of the binaries it starts need their
+`feature/mbs-multicast` branch, because the code it drives exists only there.
 
 | Component | Branch this demo needs | Why |
 |---|---|---|
-| `open5gs` | `feature/mbs-multicast` | The SMF's `test_only_mbs_join` bridge, the multicast join/leave relay, the UDM/UDR MBS subscription data and the AMF's Distribution Setup receive side are all on that branch only |
-| `srsRAN_Project_mbs` | `feature/mbs-multicast` | `test_only_multicast_g_rnti_bridge` and `test_only_multicast_g_rnti_join_reconfig` (CU-CP), and the `test_only_multicast_*` config options this demo sets, exist only there |
-| `srsRAN_4G_mbs` | `feature/mbs-multicast` | The UE's multicast RNTI configuration and DCI 4_1/4_2 blind search exist only there |
+| `open5gs` | `feature/mbs-multicast` | The SMF's `test_only_mbs_join` bridge, the multicast join/leave relay, the UDM/UDR MBS subscription data and the AMF's Distribution Setup handling (including its call to the MB-SMF) are on that branch only |
+| `ocudu` (the gNB) | `feature/mbs-multicast` | The multicast MRBs, the F1AP, E1AP and NGAP procedures for multicast, DCI formats 4_1 and 4_2, `test_only_multicast_g_rnti_bridge` and `test_only_multicast_g_rnti_join_reconfig` (CU-CP), and the `test_only_*` config options this demo sets, exist only there |
+| `srsRAN_4G_mbs` (the UE) | `feature/mbs-multicast` | The UE's multicast RNTI configuration, DCI 4_1/4_2 blind search and delivery to the multicast MRB exist only there |
 | everything else | same as Broadcast | MBSF, MBSTF, client, provider, application and the media server need no multicast-specific branch |
 
-`open5gs`'s multicast branch has been rebased onto its Broadcast tip, so a build from it carries
-every Broadcast-side fix. The two srsRAN branches have not, and still trail theirs
-(`srsRAN_Project_mbs` lacks four Broadcast commits, three of them scheduler behaviour a multicast
-run would want; `srsRAN_4G_mbs` lacks three). Rebasing those two is deliberately outstanding work,
-not an oversight, and the reasons are recorded in
-`Standards2Deployments/projects/rt-mbs/srsRAN_Project_mbs.md` along with exactly what their delta
-is. `env.sh` lets you point at any
+The three multicast branches are based on the Release 19 Broadcast branches. `env.sh` lets you point at any
 build directory, so you can keep separate build trees per branch rather than switching in place:
 
 ```bash
 OPEN5GS_BUILD=~/Repos/open5gs/build-multicast \
-GNB_BIN=~/Repos/srsRAN_Project_mbs/build-multicast/apps/gnb/gnb \
+GNB_BIN=~/Repos/ocudu/build-multicast/apps/gnb/gnb \
 UE_BIN=~/Repos/srsRAN_4G_mbs/build-multicast/srsue/src/srsue \
+MBSTF_CONFIG_FORM=uplift \
   ./start-all.sh
 ```
+
+`MBSTF_CONFIG_FORM=uplift` is for an MBSTF built against the Release 19 uplift of Open5GS, as in the
+Broadcast demo (see `env.sh`).
 
 ## Which script
 
@@ -100,11 +92,14 @@ in the order the chain happens, so the first one that fails tells you where it s
 | The AMF relayed Distribution Setup | `grep -i 'MBS Multicast gNB Context' run/logs/amf.log` | `ContextUpdate succeeded` |
 | The gNB built the session and MRB | `grep -i 'multicast\|G-RNTI\|MRB' run/logs/gnb.log` | an MBS Session, an MRB, the G-RNTI you configured |
 | The UE accepted the reconfiguration | `grep -i 'reconfiguration successful' run/logs/ue_bcast.log` | present |
-| The UE is searching that G-RNTI | `grep -ci '4_1\|4_2' run/logs/ue_bcast.log` | grows steadily |
-| Media decoding on the G-RNTI | `grep -ci 'crc=OK' run/logs/ue_bcast.log` | **expected to stay 0** — see the first section |
+| The UE receives DCI 4_1 on that G-RNTI | `grep -c 'g-multicast-rnti=.*dci=4_1' run/logs/ue_bcast.log` | grows steadily |
+| PDSCH decoded on the G-RNTI | `grep PDSCH run/logs/ue_bcast.log \| grep -c 'g-multicast-rnti=.*CRC=OK'` | grows, and `CRC=KO` stays at or near 0 |
+| The multicast MRB delivers data | `grep -c 'MRB[0-9]*: Rx SDU' run/logs/ue_bcast.log` | grows (`LCID ... doesn't exist` or `not configured for MBS` warnings mean the MRB LCID is wrong, see below) |
+| The client stores the multicast service's media | `grep -c 'storing /tv_1_live/chunk' run/logs/rt-mbs-client.log` | grows |
+| The stream plays | play `/api/content/tv_1_live/manifest.mpd` in the application, or run `../mbs-broadcast-demo/tests/e2e-player.js` | `currentTime` advances in real time |
 
-The last row is the honest one: it is the step this stack has not reached, and a run that gets every
-other row right is a successful run of this demo.
+The UE's search for DCI formats 4_1 and 4_2 on the G-RNTI is not in the table: it only logs at info
+level when a DCI is found. `g-multicast-rnti=` PDCCH lines in `ue_bcast.log` are those DCIs.
 
 ### One UE, one RRC state
 
@@ -113,9 +108,9 @@ that is the only state any of this has been exercised in. The table above says n
 others, because the code paths are not there to exercise:
 
 - **CM-IDLE.** TS 23.247 V18.8.0 clause 7.2.5.2 step 3 is how an activating session reaches a UE that
-  is not already connected: "The SMF invokes Namf_MT_EnableGroupReachability Request". It is absent
-  from open5gs entirely, as is the Multicast Group Paging of step 5. In the gNB, the paging IE exists
-  in the generated NGAP/F1AP codecs and nothing calls it.
+  is not already connected: "The SMF invokes Namf_MT_EnableGroupReachability Request". The group
+  reachability of open5gs and the Multicast Group Paging of step 5 (in the gNB, NGAP to F1AP to the
+  paging scheduler) exist on the multicast branches, but this demo does not exercise them.
 - **RRC_INACTIVE.** Clause 7.2.3.8's whole family of procedures for delivering multicast data to UEs
   in RRC_INACTIVE has no implementation on either side, and the Rel-18 IE that carries it,
   `MRB-InfoMulticast-r18`, is not in the gNB tree.
@@ -145,12 +140,14 @@ Change it in `env.sh` and all of them follow.
 TS 38.401 and TS 38.473 define no F1AP field that carries the DU's allocated G-RNTI to the CU-CP,
 and none that carries the MRB's LCID either. The gNB fork therefore has a clearly-labelled
 test-only bridge: the same values are set on both halves by hand, and `04-start-ran.sh` writes them
-from `MCAST_G_RNTI` (default `45056`, which is `0xB000`, the value the one recorded live run used), `MCAST_MRB_LCID` (default `21`) and
+from `MCAST_G_RNTI` (default `45056`, which is `0xB000`, the value the one recorded live run used), `MCAST_MRB_LCID` (default `22`) and
 `MCAST_MRB_T_REASSEMBLY_MS` (default `50`).
 
-`21` is the first MRB LCID the gNB-DU hands out, so it is correct for one multicast session on a
-freshly started gNB and wrong if anything else took an MRB LCID first. If the UE reports no MRB,
-check what the DU actually allocated in `run/logs/gnb.log` and set `MCAST_MRB_LCID` to match.
+`22` is the second MRB LCID the gNB-DU hands out: the broadcast session that carries the Service
+Announcement is created first and holds `21`. It is right for one multicast session on a freshly
+started gNB, and wrong if anything else took an MRB LCID first. If the UE reports no MRB, or the RLC
+warns that the LCID does not exist, check what the DU actually allocated (the `DL LCID=` lines of
+`run/logs/ue_bcast.log` show it) and set `MCAST_MRB_LCID` to match.
 `t-Reassembly` has no clause-mandated default for a multicast MRB, so it is an operator choice,
 stated here rather than assumed, and must be one of RLC-Config's own enumeration values.
 
@@ -169,11 +166,10 @@ provisioning script and not the Broadcast demo's.
 
 Unlike Broadcast, Multicast needs a subscription: the SMF authorizes the join against MBS
 subscription data the UDM serves from the UDR. `01-start-core-nfs.sh` adds `mbs_allowed` and
-`mbs_allowed_session_id` to the subscriber idempotently, and fails with instructions if that
-subscriber does not exist. It does **not** create the subscriber: that is the one the UE attaches
-with (`MCAST_UE_IMSI`, default `001011234567892`), the same one the Broadcast demo relies on, and
-its K/OPc must match what `04-start-ran.sh` writes into the UE config. Create it with the open5gs
-WebUI or `open5gs-dbctl` first.
+`mbs_allowed_session_id` to the subscriber idempotently. The subscriber is the one the UE attaches
+with (`MCAST_UE_IMSI`, default `001011234567892`), the same one the Broadcast demo uses; the demo
+creates it if it is missing (`ensure_subscriber` in `lib.sh`), and its K/OPc must match what
+`04-start-ran.sh` writes into the UE config.
 
 ### The two joins, which are not the same thing
 
@@ -195,7 +191,7 @@ substituted:
 | Bridge | Where | Stands in for |
 |---|---|---|
 | `smf.test_only_mbs_join` | open5gs SMF | TS 23.247 clause 7.2.1.3 step 1, the UE-originated NAS multicast join |
-| `test_only_multicast_g_rnti` / `_mrb_lcid` | srsRAN gNB CU-CP and DU | The F1AP fields TS 38.401/38.473 never defined for conveying a DU-allocated G-RNTI and MRB LCID to the CU-CP |
+| `test_only_multicast_g_rnti` / `_mrb_lcid` | gNB (`ocudu`) CU-CP and DU | The F1AP fields TS 38.401/38.473 never defined for conveying a DU-allocated G-RNTI and MRB LCID to the CU-CP |
 
 Both are default-off in their own components, config-driven, and prefixed `test_only_` so they
 cannot be mistaken for standardised behaviour. Every step downstream of each substitution is real,

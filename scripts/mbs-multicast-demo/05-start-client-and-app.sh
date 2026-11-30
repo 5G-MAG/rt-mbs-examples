@@ -29,20 +29,39 @@ WANT_CLIENT=1; WANT_PROVIDER=1
 require_file "$CLIENT_BIN"
 require_cmd socat
 netns_exists || die "run 00-setup-netns.sh first"
-sudo -n true || die "passwordless sudo (or a cached sudo timestamp) is required"
+ensure_sudo
 
 if [ "$WANT_CLIENT" -eq 1 ]; then
 
-log "waiting for the UE's tun_bcastue interface to get an address (PDU session establishment)"
+log "waiting for the UE's tun_bcastue interface to get the address of its PDU session"
+# The interface has an address of its own before the PDU session is established, which goes away when the session
+# sets the real one. An address taken in that interval is gone when the client joins its FLUTE session on it
+# ("set_option: No such device"). So the address is taken once it is the one the UE reports for its PDU session.
+pdu_session_ip() {
+    grep -a 'PDU Session Establishment successful' "$LOG_DIR/ue_bcast.log" 2>/dev/null \
+        | tail -1 | sed -n 's/.*IP: *\([0-9][0-9.]*\).*/\1/p'
+}
 UE_IP=""
 for _ in $(seq 1 "$UE_TUN_WAIT_SECS"); do
     UE_IP=$(sudo -n ip netns exec "$NETNS" ip -o -4 addr show tun_bcastue 2>/dev/null \
-        | awk '{print $4}' | cut -d/ -f1)
-    [[ -n "$UE_IP" ]] && break
+        | awk '{print $4}' | cut -d/ -f1 || true)
+    [[ -n "$UE_IP" && "$UE_IP" == "$(pdu_session_ip)" ]] && break
+    UE_IP=""
     sleep 1
 done
-[[ -n "$UE_IP" ]] || die "tun_bcastue got no address within ${UE_TUN_WAIT_SECS}s -- check $LOG_DIR/ue_bcast.log for the attach, and raise UE_TUN_WAIT_SECS in env.sh if the UE is simply slow on this machine"
+[[ -n "$UE_IP" ]] || die "tun_bcastue did not get the address of the UE's PDU session within ${UE_TUN_WAIT_SECS}s -- check $LOG_DIR/ue_bcast.log for the attach, and raise UE_TUN_WAIT_SECS in env.sh if the UE is simply slow on this machine"
 log "UE PDU session address: $UE_IP"
+
+# Optional: let a UE application's own UDP socket receive the PACKET distribution method. The MBSTF's SSM source
+# address in this demo is a loopback address (BCAST_SSM_SOURCE, 127.0.0.68), and Linux drops multicast whose
+# source is a loopback address when it arrives on any other interface, unless route_localnet is set. The client's
+# FLUTE path does not need it (raw_capture_relay below reads the packets before that check); a plain UDP receiver
+# in the UE namespace does. The client discards the duplicate FLUTE packets this makes it see.
+if [[ "${UE_ROUTE_LOCALNET:-0}" == "1" ]]; then
+    log "UE_ROUTE_LOCALNET=1: allowing loopback-sourced multicast on tun_bcastue"
+    sudo -n ip netns exec "$NETNS" sysctl -qw net.ipv4.conf.tun_bcastue.route_localnet=1 \
+        net.ipv4.conf.tun_bcastue.rp_filter=0 net.ipv4.conf.all.rp_filter=0
+fi
 
 # rt-mbs-client.conf: field names/values per rt-mbs-client/run/rt-mbs-client.conf, adapted
 # for this deployment's addresses. flute_iface points at the UE's own real PDU-session
@@ -78,6 +97,7 @@ mbsf_client: {
 mbstf_client: {
   flute_iface: "$UE_IP";
   raw_capture_relay: true;
+${CLIENT_PACKET_FORWARD_PORT:+  packet_forward_port: $CLIENT_PACKET_FORWARD_PORT;}
 }
 
 mbs_aware_api: {
@@ -187,9 +207,9 @@ sleep 1
 
 cat > "$APP_DIR/.env" <<EOF
 PORT=$APP_PORT
-MBS_CLIENT_HOST=localhost
+MBS_CLIENT_HOST=127.0.0.1
 MBS_CLIENT_PORT=$MBS_CLIENT_API_PORT
-RADIO_HOST=localhost
+RADIO_HOST=127.0.0.1
 RADIO_PORT=$RADIO_API_PORT
 EOF
 

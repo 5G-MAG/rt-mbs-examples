@@ -14,7 +14,7 @@ source lib.sh
 
 require_cmd ip
 require_cmd sudo
-sudo -n true || die "passwordless sudo (or a cached sudo timestamp) is required"
+ensure_sudo
 
 teardown() {
     log "tearing down $NETNS"
@@ -51,13 +51,26 @@ if ! ip link show "$VETH_ROOT" >/dev/null 2>&1; then
     log "creating veth pair $VETH_ROOT <-> $VETH_NS"
     sudo -n ip link add "$VETH_ROOT" type veth peer name "$VETH_NS"
     sudo -n ip link set "$VETH_NS" netns "$NETNS"
+    # NetworkManager takes a new ethernet device for its own, applies a wired profile (DHCP or a static
+    # address) and removes the address set below, which leaves the AMF unable to bind $VETH_ROOT_ADDR.
+    # Leave the host end to this script.
+    if command -v nmcli >/dev/null 2>&1 && nmcli -t -f RUNNING general 2>/dev/null | grep -q '^running$'; then
+        sudo -n nmcli device set "$VETH_ROOT" managed no || log "could not mark $VETH_ROOT unmanaged for NetworkManager"
+    fi
 else
     log "veth pair $VETH_ROOT already exists"
 fi
 
 sudo -n ip addr replace "$VETH_ROOT_ADDR/$VETH_PREFIX" dev "$VETH_ROOT"
+if [[ "${AMF2:-0}" == 1 ]]; then
+    # a second AMF listens on its own address, on the registered NGAP port (TS 38.412 refers to the IANA registry)
+    sudo -n ip addr replace "$AMF2_NGAP_ADDR/$VETH_PREFIX" dev "$VETH_ROOT"
+fi
 sudo -n ip link set "$VETH_ROOT" up
 sudo -n ip netns exec "$NETNS" ip addr replace "$VETH_NS_ADDR/$VETH_PREFIX" dev "$VETH_NS"
+if [[ "${AMF2:-0}" == 1 ]]; then
+    sudo -n ip netns exec "$NETNS" ip addr replace "$AMF2_NGAP_NS_ADDR/$VETH_PREFIX" dev "$VETH_NS"
+fi
 sudo -n ip netns exec "$NETNS" ip link set "$VETH_NS" up
 sudo -n ip netns exec "$NETNS" ip link set lo up
 

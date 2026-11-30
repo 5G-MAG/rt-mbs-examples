@@ -11,51 +11,94 @@ require_file "$MBSTF_BUILD/src/mbstf/open5gs-mbstfd"
 require_file "$MBSF_BUILD/src/mbsf/open5gs-mbsfd"
 wait_for_tcp "$NRF_ADDR" "$SBI_PORT" 5 || die "NRF is not up yet -- run 01-start-core-nfs.sh first"
 
+# How the MBSTF reads its SBI section depends on the Open5GS it is built against. An MBSTF built against the
+# Release 19 uplift of Open5GS (Open5GS 2.8) reads it as the other network functions do: mbstf.sbi.server and
+# mbstf.sbi.client.nrf, with no top-level sbi: and nrf:. Earlier builds read the older form, a list of
+# addr/port under mbstf.sbi, a top-level sbi: for TLS and a top-level nrf:. MBSTF_CONFIG_FORM=uplift selects the
+# first; the default, legacy, is the second.
+case "${MBSTF_CONFIG_FORM:-legacy}" in
+    uplift)
+        MBSTF_YAML_TOP=""
+        MBSTF_YAML_SBI="    sbi:
+      server:
+        - address: $MBSTF_SBI_ADDR
+          port: $SBI_PORT
+      client:
+        nrf:
+          - uri: http://$NRF_ADDR:$SBI_PORT"
+        MBSTF_YAML_NRF=""
+        ;;
+    legacy)
+        MBSTF_YAML_TOP="sbi:
+  server:
+    no_tls: true
+  client:
+    no_tls: true
+"
+        MBSTF_YAML_SBI="    sbi:
+      - addr: $MBSTF_SBI_ADDR
+        port: $SBI_PORT"
+        MBSTF_YAML_NRF="
+nrf:
+    sbi:
+      - addr:
+          - $NRF_ADDR
+        port: $SBI_PORT"
+        ;;
+    *) die "MBSTF_CONFIG_FORM must be legacy or uplift, not '${MBSTF_CONFIG_FORM}'" ;;
+esac
+
+# MBS_AS=1 runs the MBS AS co-located with the MBSTF (TS 26.502 clause 4.3.4) and has the MBSF announce it as the object repair server
+# (hostedBy: mbstf). It listens on the root-namespace end of the veth pair, which a client reaches over its PDU session as it reaches MBS-5.
+MBSTF_YAML_MBSAS=""
+MBSF_YAML_REPAIR=""
+if [[ "${MBS_AS:-0}" == 1 ]]; then
+    MBSAS_ADDR="${MBSAS_ADDR:-$VETH_ROOT_ADDR}"
+    MBSAS_PORT="${MBSAS_PORT:-8889}"
+    MBSTF_YAML_MBSAS="    mbsAs:
+      - addr: $MBSAS_ADDR
+        port: $MBSAS_PORT
+    repairRetentionSeconds: ${REPAIR_RETENTION_SECONDS:-3600}"
+    MBSF_YAML_REPAIR="  objectRepairParameters:
+    offsetTime: ${REPAIR_OFFSET_TIME:-1}
+    randomTimePeriod: ${REPAIR_RANDOM_TIME_PERIOD:-2}
+    objectRepairBaseLocator: http://$MBSAS_ADDR:$MBSAS_PORT
+    hostedBy: mbstf
+"
+fi
+
 cat > "$GEN_CONF_DIR/mbstf.yaml" <<EOF
 logger:
   level: debug
 
 global:
 
-sbi:
-  server:
-    no_tls: true
-  client:
-    no_tls: true
-
+${MBSTF_YAML_TOP}
 mbstf:
     # mbstf.pathMtu is left at its 1500 byte default, which is the MTU of every interface these
     # packets cross here: veth-h into the core's namespace, and tun_bcastue on the UE side.
-    sbi:
-      - addr: $MBSTF_SBI_ADDR
-        port: $SBI_PORT
+${MBSTF_YAML_SBI}
     distSessionAPI:
       - addr: $MBSTF_DISTSESSION_ADDR
         port: $SBI_PORT
-    rtpIngest:
+    packetIngest:
       - addr: $MBSTF_INGEST_ADDR
         port: 0
     httpPushIngest:
       - addr: $MBSTF_INGEST_ADDR
         port: 0
+${MBSTF_YAML_MBSAS}
     totalMaxBitRateSoftLimit: 1000
     consecutiveIngestFailuresBeforeDeactivate: 5
     packetModeSchedulingQueueSize: 131072
     serverResponseCacheControl:
       - distMaxAge: 60
         ObjectMaxAge: 60
-
-nrf:
-    sbi:
-      - addr:
-          - $NRF_ADDR
-        port: $SBI_PORT
+${MBSTF_YAML_NRF}
 EOF
 
 cat > "$GEN_CONF_DIR/mbsf.yaml" <<EOF
 logger:
-  file:
-    path: $LOG_DIR/mbsf.log
   level: debug
 
 global:
@@ -74,7 +117,7 @@ mbsf:
   mbsUserServices:
     - addr: $MBSF_ADDR
       port: $SBI_PORT
-
+${MBSF_YAML_REPAIR}
   mbsUserDataIngestSession:
     - addr: $MBSF_ADDR
       port: $SBI_PORT
@@ -114,6 +157,10 @@ mbsf:
   broadcastDistribution:
     sourceAddress: $BCAST_SSM_SOURCE
     destinationAddress: $BCAST_SSM_DEST
+
+  nrParameters:
+    - freqBandIndicator: $NR_BAND
+      aRFCNValue: $NR_DL_ARFCN
 
   activeDistributionSessionsSoftLimit: 1000
   activeUserServicesSoftLimit: 50
