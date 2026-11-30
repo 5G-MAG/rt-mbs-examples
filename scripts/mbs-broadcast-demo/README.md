@@ -196,28 +196,28 @@ branches (section 6). When the release branches carry the work, delete this sect
 ### 6. What was tested together
 
 The development branches, which the release branches take over when they are merged, were tested.
-`scripts/test-development-branches.sh` passed on 2026-11-29 (Ubuntu 26.04.1 LTS, GCC 15.2, one machine, one
+`scripts/test-development-branches.sh` passed on 2026-11-30 (Ubuntu 26.04.1 LTS, GCC 15.2, one machine, one
 AMF, the default line-up of four channels): every component cloned fresh from GitHub at the commits below,
 the three edits of section 5, the build commands of section 2, `./demo up`, then the chain test, 50 of 50,
 whose last check played the video. The compilers ran through a warm ccache. The soak was not run on these
 commits.
 
-The package list of section 1 was checked the same day with `scripts/check-build-from-clean.sh`: on Ubuntu
-26.04 every component built in a stock container (45 minutes), on Ubuntu 24.04 every component but the gNB
-and the UE (`--quick`, 20 minutes).
+The package list of section 1 was checked on 2026-11-29 with `scripts/check-build-from-clean.sh`, before the
+gNB commit below: on Ubuntu 26.04 every component built in a stock container (45 minutes), on Ubuntu 24.04
+every component but the gNB and the UE (`--quick`, 20 minutes). It was not run again on these commits.
 
 | Repository | Branch | Commit |
 |---|---|---|
 | open5gs | `5mbs-development` | `50ba8ccb24` |
-| srsRAN_Project_mbs (gNB) | `5mbs-development` | `bd999cb212` |
+| srsRAN_Project_mbs (gNB) | `5mbs-development` | `bc3f1435ea` |
 | srsRAN_4G_mbs (UE) | `5mbs-development` | `ad983eeefd` |
-| rt-media-origin | `development` | `bd49ad4cb9` |
+| rt-media-origin | `development` | `9dda36b088` |
 | rt-mbs-function | `development`, wraps edited | `87bed08e80` |
 | rt-mbs-transport-function | `development`, wraps edited | `e07c16740e` |
 | rt-mbs-client | `development` | `5650448770` |
 | rt-mbs-application | `development` | `5518aa224d` |
 | rt-mbs-application-provider | `development` | `8610dbd64f` |
-| rt-mbs-examples | `development` | `a3564ffcf5` |
+| rt-mbs-examples | `development` | `2972b817df` |
 
 A different combination may work; this is the one that was run.
 
