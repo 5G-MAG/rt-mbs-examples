@@ -252,7 +252,7 @@ having `libzmq3-dev` installed does not cover it.
 `srsRAN_4G_mbs`'s own README covers its two extra dependencies, cpprestsdk and OpenSSL, in more
 detail.
 
-Clone each at its Release 19 branch: `feature/mbs-broadcast-rel19` for `open5gs`, `srsRAN_4G_mbs`, `rt-mbs-function`, `rt-mbs-transport-function`, `rt-mbs-client`, `rt-mbs-application`, `rt-mbs-application-provider` and `rt-mbs-examples`; and `5mbs` for `ocudu`, whose radio side stays on Release 18 (the one part of the chain that is not Release 19). **Where you put them matters**: the scripts expect open5gs and
+Clone each at its release branch: `5mbs` on `open5gs`, `ocudu` and `srsRAN_4G_mbs`, whose `main` tracks upstream, and `main`, the default, on the others. They carry the Release 19 work once it is merged; until then, section 5 says how to run the branches that hold it. The radio side, `ocudu`, stays on Release 18 (the one part of the chain that is not Release 19). **Where you put them matters**: the scripts expect open5gs and
 the two srsRAN forks directly under one root, and the six MBS components one level deeper in
 `rt-mbs/`. Cloning them all side by side gives a layout the defaults do not describe, so from a
 machine with nothing on it:
@@ -261,28 +261,27 @@ machine with nothing on it:
 mkdir -p ~/Repos/rt-mbs
 
 cd ~/Repos
-git clone -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/open5gs.git
+git clone -b 5mbs https://github.com/5G-MAG/open5gs.git
 git clone -b 5mbs https://github.com/5G-MAG/ocudu.git
-git clone -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/srsRAN_4G_mbs.git
+git clone -b 5mbs https://github.com/5G-MAG/srsRAN_4G_mbs.git
 git clone https://github.com/5G-MAG/rt-media-origin.git   # only for MEDIA_ORIGIN_BACKEND=rt-media-origin
 
 cd ~/Repos/rt-mbs
-git clone --recurse-submodules -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/rt-mbs-function.git
-git clone --recurse-submodules -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/rt-mbs-transport-function.git
-git clone --recurse-submodules -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/rt-mbs-client.git
-git clone -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/rt-mbs-application.git
-git clone -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/rt-mbs-application-provider.git
-git clone -b feature/mbs-broadcast-rel19 https://github.com/5G-MAG/rt-mbs-examples.git
+git clone --recurse-submodules https://github.com/5G-MAG/rt-mbs-function.git
+git clone --recurse-submodules https://github.com/5G-MAG/rt-mbs-transport-function.git
+git clone --recurse-submodules https://github.com/5G-MAG/rt-mbs-client.git
+git clone https://github.com/5G-MAG/rt-mbs-application.git
+git clone https://github.com/5G-MAG/rt-mbs-application-provider.git
+git clone https://github.com/5G-MAG/rt-mbs-examples.git
 ```
 
 That produces exactly the tree in section 3, so no variable needs setting. Only the three repositories
 shown with `--recurse-submodules` have any: MBSF, MBSTF and the MBS Client. If you already cloned one
 of those without it, run `git submodule update --init --recursive` in it before building.
 
-**The `-b` is not optional.** `open5gs` and `ocudu` are forks whose `main` tracks upstream and carries no MBS work: the
-Release 19 broadcast chain runs on `feature/mbs-broadcast-rel19` in `open5gs` (Open5GS 2.8, with the AMF, MB-SMF and MB-UPF fixes the
-end-to-end check below depends on) and on `5mbs` in `ocudu`, where the difference is total, so a plain `git clone` produces a gNB that
-builds and then cannot do MBS. The default branches of the other repositories do not hold the Release 19 work either. Section 6 lists the
+**The `-b 5mbs` is not optional.** `open5gs`, `ocudu` and `srsRAN_4G_mbs` are forks whose `main` tracks upstream and carries no MBS work: the
+Release 19 broadcast chain runs on `5mbs` in `open5gs` (Open5GS 2.8, with the AMF, MB-SMF and MB-UPF fixes the end-to-end check below
+depends on), in `ocudu` and in `srsRAN_4G_mbs`, so a plain `git clone` produces a gNB that builds and then cannot do MBS. Section 6 lists the
 exact branches and commits that were tested together.
 
 **Several of these repositories are private.** If a clone fails with a 404 rather than a permission
@@ -436,9 +435,9 @@ DEMO_CHANNELS=mwc-tv-1 ./start-all.sh      # or: DEMO_CHANNELS=mwc-tv-1 ./demo u
 
 ### 5. Testing work that has not merged yet
 
-Everything above describes the **Release 19** layout: the `feature/mbs-broadcast-rel19` branches and `5mbs` for `ocudu`. The earlier layout (`5mbs` on the forks, the default branch of the `rt-mbs-*` components)
-is the Release 18 line and does not hold the Release 19 work. While a change is still under review, the branch these instructions name
-may not be the branch under test, and the two will disagree.
+Everything above describes the **Release 19** layout as it is once the work is merged: the release branches (`5mbs` on the forks, the default branch of the `rt-mbs-*` components).
+Until then the work is on the `feature/mbs-broadcast-rel19` branches and, for `ocudu`, on `5mbs-development`; the release branches do not hold it yet. While a change is still
+under review, the branch these instructions name may not be the branch under test, and the two will disagree.
 
 To test unmerged work, check the relevant branch out in **every** repository that has it, not just the
 one whose change you are interested in. The components are built against each other, so a mixture of
@@ -509,32 +508,31 @@ updated to name the next one.
 
 The table below is the Release 19 line, the one this README describes. The Release 18 line it replaces follows it.
 
-### The Release 19 line (tested 2026-11-20)
+### The Release 19 line (tested 2026-11-30)
 
-Two end-to-end runs of `scripts/mbs-broadcast-demo/tests/test-e2e-chain.sh` on a reset demo each gave 50 of 50 on 2026-11-20 (Ubuntu 26.04, GCC 15,
-one machine, one AMF; the first with `MBS_AS=1`, the second without) with these trees. A fresh clone of the `rt-mbs-transport-function` branch, with its
-submodules and wraps, also builds and passes its 17 tests, and so did one of `rt-mbs-function` at the same commit:
+`scripts/mbs-broadcast-demo/tests/test-e2e-chain.sh` gave 50 of 50 on 2026-11-30 (Ubuntu 26.04.1 LTS, GCC 15.2, one machine, one AMF), the last check
+playing the video in Chrome. The trees were fresh clones of the branches below, each built with the commands of section 2 (with the two differences listed
+after the table) and started with `MBSTF_CONFIG_FORM=uplift ./demo up`. The MBSF and the MBSTF fetched `rt-5gc-service-consumers` and `rt-libflute` through their
+wraps, at the commits in the table. The chain test was run once on these trees:
 
 | Repository | Branch | Commit |
 |---|---|---|
-| open5gs | `feature/mbs-broadcast-rel19` | `50e298b7a` |
-| rt-5gc-service-consumers | `feature/mbs-broadcast-rel19` | `4a89cf60e` |
-| rt-mbs-function | `feature/mbs-broadcast-rel19` | `f2cfc0e` |
-| rt-mbs-transport-function | `feature/mbs-broadcast-rel19` | `95cf41f` |
-| rt-libflute (fetched by the MBSTF wrap) | `feature/mbs-broadcast-rel19` | `1e3a85b76` |
-| rt-libflute (recorded by the client's submodule, one commit behind on the same branch) | `feature/mbs-broadcast-rel19` | `f7e7be94e` |
-| rt-mbs-client | `feature/mbs-broadcast-rel19` | `13e143164` |
-| ocudu (gNB), Release 18 radio | `5mbs-development` | `70b26c7cd0` (AddressSanitizer build) |
-| srsRAN_4G_mbs (UE) | `feature/mbs-broadcast-rel19` | `bd8358f6c` |
-| rt-mbs-application | `feature/mbs-broadcast-rel19` | `7b75b26` |
-| rt-mbs-application-provider | `feature/mbs-broadcast-rel19` | `35824a6` |
-| rt-mbs-examples | `feature/mbs-broadcast-rel19` | this branch |
+| open5gs | `feature/mbs-broadcast-rel19` | `7d4cdebecb` |
+| rt-5gc-service-consumers (fetched by the MBSF wrap) | `feature/mbs-broadcast-rel19` | `4a89cf60e7` |
+| rt-mbs-function | `feature/mbs-broadcast-rel19` | `5273315122` |
+| rt-mbs-transport-function | `feature/mbs-broadcast-rel19` | `a055b1a48f` |
+| rt-libflute (fetched by the MBSTF wrap, and recorded by the client's submodule) | `feature/mbs-broadcast-rel19` | `3e1860fa1c` |
+| rt-mbs-client | `feature/mbs-broadcast-rel19` | `7e38ec9c65` |
+| ocudu (gNB), Release 18 radio | `5mbs-development` | `6f048c3028` |
+| srsRAN_4G_mbs (UE) | `feature/mbs-broadcast-rel19` | `76cbfcba63` |
+| rt-mbs-application | `feature/mbs-broadcast-rel19` | `ac2dab189d` |
+| rt-mbs-application-provider | `feature/mbs-broadcast-rel19` | `37f52fb564` |
+| rt-mbs-examples | `feature/mbs-broadcast-rel19` | `ac65a568da` |
 
-With the same gNB the test also ran 18 times on 2026-11-19 with no sanitizer report: 16 runs gave 50 of 50, and 2 passed the first 49 checks and failed the last
-one, the player of the demo. In one the client had ended when it joined on an address that the tunnel of the UE no longer had (fixed in
-rt-mbs-client `35b3c18`, and the demo now starts the client on the PDU session address); in the other the UE did not complete its registration after
-the restart of the gNB, and the cause was not found. The commits after `31f36d0277` fix a log line of the scheduler that was lost to a format error, a
-name table of the PDCP log that was too short, and a use-after-free in the CU-UP when an MBS session is released.
+`./demo up` was run seven times on these trees: in the run above, once right after it, and then five times in a row, each followed by `./demo down` (with the two
+commits that follow `ac65a568da` on this branch). Six of the seven brought the UE's PDU session up, in 53 to 60 seconds, and `./demo down` returned 0 in all five
+of its runs with those commits. In the seventh, the one right after the run above, the UE did not answer the NAS Security Mode Command of its registration, and
+`./demo up` gave up after 180 seconds waiting for the address of the PDU session. The cause was not found; `./demo down` and a new `./demo up` brought it up.
 
 Two commands differ from the table in section 2 for this line:
 
