@@ -205,6 +205,16 @@ Identical to the Broadcast demo's, plus the branch requirements in the second se
 for every component in `env.sh`, `node`/`npm`, `python3`, `curl`, a running `mongod`, `ffmpeg`, and
 `rt-mbs-client`'s `rt-libflute` submodule.
 
+## Over HTTPS: `MBS_TLS=1`
+
+TS 26.517 V19.3.0 clause 8.2.1.1: "TLS [24] shall be supported on these interfaces". `MBS_TLS=1 ./demo up multicast` serves the MBS AF
+(MBS-1, MBS-5 and MBS-11), the object push server of the MBSTF, and, with `MBS_AS=1`, the MBS AS over HTTPS under one self-signed demo
+certificate that `02-start-mbs-function.sh` makes with `openssl` in `run/configs/tls/` (valid 30 days, naming the MBS AF addresses, the
+MBSTF ingest address, `127.0.0.1` and `localhost`). The MBSF and the MBSTF trust it through `mbsf.tlsCaFile` and `mbstf.tlsCaFile`, the
+client through `tls_ca_file`, and the client's MBS-5 API root becomes `https://`. Cleartext HTTP to those ports is then refused, not
+served: a server given a certificate it cannot use does not start. It needs the Release 19 builds of `rt-mbs-function`, `rt-mbs-transport-function`,
+`rt-mbs-client` and `rt-common-shared` that have these keys; with older builds the keys are ignored with a warning and the servers stay cleartext.
+
 ## Layout
 
 Every script not listed as changed below is a copy of the Broadcast demo's, unmodified, so the
@@ -213,6 +223,7 @@ parts that must behave identically do. The changed ones are:
 | File | What is Multicast about it |
 |---|---|
 | `env.sh` | An `MBS Multicast` section at the end: the TMGI, the subscriber IMSI and the service identity |
+| `02-start-mbs-function.sh`, `05-start-client-and-app.sh` | `MBS_TLS=1`: the demo certificate, the `tls` blocks and trust files, and an `https://` MBS-5 API root |
 | `01-start-core-nfs.sh` | Grants the subscriber MBS subscription data; adds `test_only_mbs_join` to the SMF config |
 | `04-start-ran.sh` | Adds the gNB's `test_only_mbs` G-RNTI and MRB bridge configuration |
 | `06-provision-multicast-service.sh` | Provisions `servType: MULTICAST` with an AF-chosen TMGI and `restrictedFlag` |

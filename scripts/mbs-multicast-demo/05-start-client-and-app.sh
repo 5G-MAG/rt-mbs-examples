@@ -69,8 +69,17 @@ fi
 # raw_capture_relay is required because tun_bcastue is a TUN device and OS-level local IP
 # multicast delivery does not work on a TUN-type interface in this whole test topology
 # (https://github.com/5G-MAG/rt-libflute/issues/66).
+# MBS_TLS=1: the MBS AF is served over HTTPS (see 02-start-mbs-function.sh); the client calls it that way and trusts the demo certificate.
+URL_SCHEME=http
+CLIENT_TLS_CA=""
+if [[ "${MBS_TLS:-0}" == 1 ]]; then
+    URL_SCHEME=https
+    CLIENT_TLS_CA='tls_ca_file: "'"$GEN_CONF_DIR"'/tls/server.crt";'
+fi
+
 cat > "$GEN_CONF_DIR/rt-mbs-client.conf" <<EOF
 log_level: "trace";
+${CLIENT_TLS_CA}
 
 mbsf_client: {
   # Reference point MBS5, the unicast half of TS 26.502 V18.6.0 clause 4.5.31's Service
@@ -85,7 +94,7 @@ mbsf_client: {
   #    namespace's own loopback and never reaches the MBS AF at all. \$VETH_ROOT_ADDR is the
   #    root-namespace end of the veth pair and is reachable from \$NETNS; 02-start-mbs-function.sh
   #    binds the MBS AF server there as well as on \$MBSAF_ADDR.
-  api_root: "http://$VETH_ROOT_ADDR:8888";
+  api_root: "$URL_SCHEME://$VETH_ROOT_ADDR:8888";
   announcement_channel: {
     multicast_address: "232.0.0.1";
     port: 3000;

@@ -67,6 +67,41 @@ if [[ "${MBS_AS:-0}" == 1 ]]; then
 "
 fi
 
+# MBS_TLS=1 serves the MBS AF (MBS-1, MBS-5 and MBS-11), the MBS AS and the object push server over HTTPS (TS 26.517 V19.3.0 clause 8.2.1.1: "TLS [24]
+# shall be supported on these interfaces") under one demo certificate that names the demo's addresses, and has the MBSTF and the MBS Client trust it
+# (mbstf.tlsCaFile, tls_ca_file). The certificate is self-signed, valid for 30 days, and made here once per run directory.
+MBSF_YAML_TLS=""
+MBSTF_YAML_TLS=""
+MBSTF_YAML_TLSCA=""
+MBSF_YAML_TLSCA=""
+MBSTF_YAML_ADVERTISE=""
+URL_SCHEME=http
+if [[ "${MBS_TLS:-0}" == 1 ]]; then
+    TLS_DIR="$GEN_CONF_DIR/tls"
+    mkdir -p "$TLS_DIR"
+    if [[ ! -s "$TLS_DIR/server.crt" || ! -s "$TLS_DIR/server.key" ]]; then
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj "/CN=mbs-demo" \
+            -addext "subjectAltName=IP:$MBSAF_ADDR,IP:$VETH_ROOT_ADDR,IP:$MBSTF_INGEST_ADDR,IP:127.0.0.1,DNS:localhost" \
+            -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.crt" 2>/dev/null || die "could not make the demo certificate (openssl)"
+    fi
+    chmod 644 "$TLS_DIR/server.crt" "$TLS_DIR/server.key"
+    URL_SCHEME=https
+    MBSF_YAML_TLS="
+      tls:
+        pem: $TLS_DIR/server.crt
+        key: $TLS_DIR/server.key"
+    MBSTF_YAML_TLS="
+        tls:
+          pem: $TLS_DIR/server.crt
+          key: $TLS_DIR/server.key"
+    MBSTF_YAML_TLSCA="    tlsCaFile: $TLS_DIR/server.crt"
+    MBSF_YAML_TLSCA="  tlsCaFile: $TLS_DIR/server.crt"
+    MBSTF_YAML_ADVERTISE="
+        advertise: $MBSTF_INGEST_ADDR"
+    MBSTF_YAML_MBSAS="${MBSTF_YAML_MBSAS/port: $MBSAS_PORT/port: $MBSAS_PORT$MBSTF_YAML_TLS}"
+    MBSF_YAML_REPAIR="${MBSF_YAML_REPAIR/http:\/\//https://}"
+fi
+
 cat > "$GEN_CONF_DIR/mbstf.yaml" <<EOF
 logger:
   level: debug
@@ -86,7 +121,8 @@ ${MBSTF_YAML_SBI}
         port: 0
     httpPushIngest:
       - addr: $MBSTF_INGEST_ADDR
-        port: 0
+        port: 0${MBSTF_YAML_ADVERTISE}${MBSTF_YAML_TLS}
+${MBSTF_YAML_TLSCA}
 ${MBSTF_YAML_MBSAS}
     totalMaxBitRateSoftLimit: 1000
     consecutiveIngestFailuresBeforeDeactivate: 5
@@ -106,6 +142,7 @@ global:
     ue: 128
 
 mbsf:
+${MBSF_YAML_TLSCA}
   sbi:
     server:
       - address: $MBSF_ADDR
@@ -169,7 +206,7 @@ ${MBSF_YAML_REPAIR}
 mbsaf:
   server:
     - addr: $MBSAF_ADDR
-      port: 8888
+      port: 8888${MBSF_YAML_TLS}
     # Second listener on the root-namespace end of the veth pair. This server carries the
     # User Service Description retrieval API -- TS 26.517 V18.6.0 clause 9.2.2: "The User
     # Service Description retrieval API is accessible from the MBS AF at reference point MBS5
@@ -180,7 +217,7 @@ mbsaf:
     # MBS5 half of TS 26.502 V18.6.0 clause 4.5.31's Service announcement modes was
     # unreachable. The real MBS AF serves the real API on both addresses; nothing is proxied.
     - addr: $VETH_ROOT_ADDR
-      port: 8888
+      port: 8888${MBSF_YAML_TLS}
 EOF
 
 log "starting MBSTF"
