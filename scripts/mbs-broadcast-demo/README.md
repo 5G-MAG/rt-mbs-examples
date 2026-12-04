@@ -63,7 +63,9 @@ Also needed:
   so use 8.0 there (8.0.38 was run). Ubuntu's own `mongodb` package is not what Open5GS expects. The demo
   starts `mongod` and adds the UE's subscriber itself.
 - **sudo**, for the network namespace and the UPF's TUN device. It need not be passwordless: the demo
-  runs `sudo -v` once at the start.
+  runs `sudo -v` once at the start. That asks on a terminal: where there is none (a CI job, a script, an
+  agent) and sudo would ask for a password, the demo stops with "sudo needs a password and there is no
+  terminal to ask on", so run `sudo -v` in that session first or allow the user to run sudo without a password.
 - At least 2.5 GB of free memory (`DEMO_MIN_FREE_MB` changes the floor).
 
 Optional, for maintainers of the package list above, and not a step of this tutorial:
