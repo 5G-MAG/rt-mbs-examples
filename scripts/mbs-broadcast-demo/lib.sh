@@ -230,8 +230,10 @@ wait_for_http() {
 
 netns_exists() {
     # `ip netns list` prints "<name> (id: N)" per line, not just the bare name -- match
-    # only the first field, not the whole line.
-    sudo -n ip netns list 2>/dev/null | awk '{print $1}' | grep -qx "$NETNS"
+    # only the first field, not the whole line. Listing needs no privilege: through `sudo -n` it
+    # failed silently from a shell without a cached sudo timestamp, and `status` then reported the
+    # namespace down while the demo was running.
+    ip netns list 2>/dev/null | awk '{print $1}' | grep -qx "$NETNS"
 }
 
 # POSTs a JSON body and echoes the id from the Location header. On any other outcome it dies
