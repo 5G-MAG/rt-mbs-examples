@@ -32,7 +32,7 @@ sudo apt install git ninja-build build-essential meson cmake pkg-config \
   libcpprest-dev libfftw3-dev libmbedtls-dev libboost-program-options-dev \
   libconfig++-dev libzmq3-dev libspdlog-dev libtinyxml2-dev libgmime-3.0-dev \
   libyaml-cpp-dev libgtest-dev libglibmm-2.4-dev \
-  default-jdk curl wget jq util-linux-extra socat iproute2 ffmpeg python3
+  default-jdk curl wget jq util-linux-extra socat iproute2 ffmpeg python3 git-lfs
 ```
 
 Also needed:
@@ -45,30 +45,44 @@ Also needed:
   CC=gcc-14 CXX=g++-14 <the build command for each component>
   ```
 
-- **Meson 1.4 or later** for the MBSF and MBSTF. Ubuntu 24.04 packages 1.3.2; Ubuntu 26.04 needs nothing:
+- **Meson 1.4 or later** for the MBSF and MBSTF. Check with `meson --version`. Ubuntu 24.04 packages 1.3.2;
+  Ubuntu 26.04 needs nothing:
 
   ```bash
   sudo apt install pipx && pipx install meson     # or: pip install --user meson
   ```
 
-- **Node.js 18 or later** (`node --version`), from `nodejs npm`.
-- **MongoDB** (7.0 was used) from [MongoDB's repository](https://www.mongodb.com/docs/manual/administration/install-on-linux/):
-  `mongodb-org-server` and `mongodb-mongosh`. Ubuntu's own `mongodb` package is not what Open5GS expects.
-  The demo starts `mongod` and adds the UE's subscriber itself.
+  pipx installs into `~/.local/bin`, which has to come before `/usr/bin` in `PATH` (`pipx ensurepath`, then a
+  new shell); otherwise `meson --version` still prints the apt version and the MBSF build stops.
+
+- **Node.js 18 or later** (`node --version`), from `nodejs npm`. A per-user install such as nvm's works too:
+  the demo resolves `node` as you and passes its path to the portal it starts through sudo.
+- **MongoDB** from [MongoDB's repository](https://www.mongodb.com/docs/manual/administration/install-on-linux/):
+  `mongodb-org-server` and `mongodb-mongosh`. Take the series the repository publishes for your release: 7.0 is
+  published for Ubuntu 22.04 only, and on 24.04 the 7.0 repository fails with `does not have a Release file`,
+  so use 8.0 there (8.0.38 was run). Ubuntu's own `mongodb` package is not what Open5GS expects. The demo
+  starts `mongod` and adds the UE's subscriber itself.
 - **sudo**, for the network namespace and the UPF's TUN device. It need not be passwordless: the demo
-  runs `sudo -v` once at the start.
+  runs `sudo -v` once at the start. That asks on a terminal: where there is none (a CI job, a script, an
+  agent) and sudo would ask for a password, the demo stops with "sudo needs a password and there is no
+  terminal to ask on", so run `sudo -v` in that session first or allow the user to run sudo without a password.
 - At least 2.5 GB of free memory (`DEMO_MIN_FREE_MB` changes the floor).
 
+Optional, for maintainers of the package list above, and not a step of this tutorial:
 `scripts/check-build-from-clean.sh --quick` clones the components and builds them in a stock Ubuntu
-container with only the packages above (about 20 minutes; `--quick` leaves out the two srsRAN builds,
-`--image ubuntu:24.04` picks the release), to check this list on a clean machine.
+container with only these packages (about 20 minutes; `--quick` leaves out the two srsRAN builds,
+`--image ubuntu:24.04` picks the release), to check the list on a clean machine.
 
 ### 2. The components
 
+#### 2.1 Clone the repositories
+
 Clone each component in this layout, which the scripts expect without any configuration. The branches are
-the release branches: `5mbs` on the forks, whose `main` tracks upstream, and `main`, the default, on the
-others. They carry the work of the development branches once it is merged; until then, section 5 says how
-to run the development branches instead.
+the release branches: `5mbs` on the forks (`open5gs` and `srsRAN_Project_mbs` also have a `main`, a snapshot of upstream
+without MBS work; `srsRAN_4G_mbs` has no `main`, and `5mbs` is its default branch), and `main`, the default, on the
+others. They carry the work of the development branches once it is merged; until then,
+[Release pins and the pins for testing](#5-release-pins-and-the-pins-for-testing) says how to run the
+development branches instead.
 
 ```bash
 mkdir -p ~/Repos/rt-mbs
@@ -89,10 +103,15 @@ git clone https://github.com/5G-MAG/rt-mbs-examples.git
 ```
 
 The `-b 5mbs` on `open5gs` and `srsRAN_Project_mbs` is not optional: their `main` tracks upstream and carries
-no MBS work. Several of these repositories are private; a clone that
-fails with a 404 means your account cannot see it (GitHub reports a private repository you cannot see
-as absent). Use an account with access to the 5G-MAG organisation, with an SSH key
-(`git@github.com:5G-MAG/<repo>.git`) or a token.
+no MBS work.
+
+#### 2.2 Access to private repositories
+
+Several of these repositories are private; a clone that fails with a 404 means your account cannot see it
+(GitHub reports a private repository you cannot see as absent). Use an account with access to the 5G-MAG
+organisation, with an SSH key (`git@github.com:5G-MAG/<repo>.git`) or a token.
+
+#### 2.3 Build the components
 
 Build each one:
 
@@ -109,6 +128,23 @@ Build each one:
 | UE | `srsRAN_4G_mbs` | `cmake -S . -B build && cmake --build build -j$(nproc)` |
 
 Do not build while the demo runs: a loaded machine keeps the UE from attaching.
+
+Meson takes a library that is already installed over the wrap subproject. An older `libmpd++` or
+`libxml++-5.0` under `/usr/local`, left by an earlier `ninja install` of the MBSTF or of its subprojects, is
+linked silently, and the demo then runs stale code: a stale `libmpd++` held every segment back by two minutes
+and the player never started, while everything else passed. `./demo doctor` warns when the MBSTF links from
+`/usr/local`; to check by hand:
+
+```bash
+ldd ~/Repos/rt-mbs/rt-mbs-transport-function/build/src/mbstf/open5gs-mbstfd | grep /usr/local
+```
+
+If it prints a library that is older than the wrap names, build with the wrap forced:
+
+```bash
+cd ~/Repos/rt-mbs/rt-mbs-transport-function && rm -rf build && \
+meson setup build --force-fallback-for=mpd++ && ninja -C build
+```
 
 ### 3. Telling the scripts where everything is
 
@@ -151,8 +187,10 @@ built from it must fit `INGEST_MAX_BITRATE` (see Troubleshooting).
 **Optional: source clips at `$CONTENT_ROOT`**, by default `~/MWC_TV_RADIO`, named as the `source` fields of
 `channels.json` say: `TV_1.mp4`, `TV_2.mp4`, `TV_3.mp4`, `RADIO.mp4`. They feed the looping live encoders;
 without them each encoder generates a test pattern with a tone. rt-media-origin ships the same four clips in
-its `content-sources/` (Git LFS, about 570 MB): `CONTENT_ROOT="$MEDIA_ORIGIN_DIR/content-sources"`. To
-generate test clips instead:
+its `content-sources/` (Git LFS, about 570 MB): `CONTENT_ROOT="$MEDIA_ORIGIN_DIR/content-sources"`. They
+arrive only with `git-lfs` installed before the clone, or with `git lfs install && git lfs pull` run in the
+checkout afterwards; without it each clip is a 133-byte pointer file and the encoders fall back to the test
+pattern, which `./demo doctor` reports as a warning. To generate test clips instead:
 
 ```bash
 mkdir -p ~/MWC_TV_RADIO && cd ~/MWC_TV_RADIO
@@ -175,7 +213,7 @@ DEMO_CHANNELS=mwc-tv-1 ./demo up
 ### 5. Release pins and the pins for testing
 
 The wraps committed in the MBSF and the MBSTF name the release branches (`5mbs` on the forks, `main` on the
-`rt-*` components), which is what the clone block of section 2 gets: nothing is edited. The work this demo
+`rt-*` components), which is what [the clone block](#21-clone-the-repositories) gets: nothing is edited. The work this demo
 needs is on the development branches and not yet on the release ones, so until it is merged the MBSF and the
 MBSTF do not compile that way (`'kDefaultFecRedundancyLevel' is not a member of 'LibFlute'` for the MBSTF,
 `has no member named 'red_mbs_service_area'` for the MBSF). To run the development branches instead, clone
@@ -191,20 +229,28 @@ sed -i 's/^revision = main$/revision = development/' subprojects/rt-libflute.wra
 ```
 
 `scripts/development-pins.sh` makes the same three edits for the test scripts, which clone the development
-branches (section 6). When the release branches carry the work, delete this section.
+branches ([What was tested together](#6-what-was-tested-together)). When the release branches carry the
+work, delete this section.
 
 ### 6. What was tested together
 
-The development branches, which the release branches take over when they are merged, were tested.
-`scripts/test-development-branches.sh` passed on 2026-11-30 (Ubuntu 26.04.1 LTS, GCC 15.2, one machine, one
-AMF, the default line-up of four channels): every component cloned fresh from GitHub at the commits below,
-the three edits of section 5, the build commands of section 2, `./demo up`, then the chain test, 50 of 50,
-whose last check played the video. The compilers ran through a warm ccache. The soak was not run on these
-commits.
+The development branches, which the release branches take over when they are merged, were tested with
+`scripts/test-development-branches.sh`:
 
-The package list of section 1 was checked on 2026-11-29 with `scripts/check-build-from-clean.sh`, before the
-gNB commit below: on Ubuntu 26.04 every component built in a stock container (45 minutes), on Ubuntu 24.04
-every component but the gNB and the UE (`--quick`, 20 minutes). It was not run again on these commits.
+- **Tested on:** 2026-11-30, Ubuntu 26.04.1 LTS, GCC 15.2, one machine, one AMF, the default line-up of
+  four channels.
+- **Procedure:** every component cloned fresh from GitHub at the commits below, the three wrap edits of
+  [Release pins and the pins for testing](#5-release-pins-and-the-pins-for-testing), the build commands of
+  [Build the components](#23-build-the-components), then `./demo up`.
+- **Result:** the chain test passed, 50 of 50, including its last check, which plays the video.
+- **Not run:** the soak test.
+- **Also passed:** a second installation by hand on 2026-12-04, Ubuntu 24.04.4 LTS, GCC 14.2, Meson 1.11,
+  MongoDB 8.0.38, rt-mbs-function on `fix/serv-ann-modes-per-path`: chain test 50 of 50.
+
+The package list of [System packages](#1-system-packages) was checked on 2026-11-29 with
+`scripts/check-build-from-clean.sh`, before the gNB commit below, and not again on these commits: on Ubuntu
+26.04 every component built in a stock container (45 minutes), on Ubuntu 24.04 every component but the gNB
+and the UE (`--quick`, 20 minutes).
 
 | Repository | Branch | Commit |
 |---|---|---|
@@ -280,8 +326,8 @@ checks read its `info` lines.
 minutes (default 5) for `MINUTES` (default 110). A machine suspended during the run ends it with status 2
 and the line `VOID`.
 
-To clone, build, run and test all of it from nothing, on the development branches (section 5), in one
-command:
+To clone, build, run and test all of it from nothing, on the development branches
+([Release pins and the pins for testing](#5-release-pins-and-the-pins-for-testing)), in one command:
 
 ```bash
 PLAYWRIGHT_MODULE=/path/to/node_modules/playwright ./scripts/test-development-branches.sh --root ~/mbs-development-test
@@ -316,7 +362,20 @@ sudo ip netns exec ns-gnb curl -s http://127.0.0.1:3031/mbs-client-api/x-5gmag-u
 
 Logs are in `scripts/mbs-broadcast-demo/run/logs/`.
 
-- **`./demo up` stops with `content not found`.** The DASH package of section 4 is missing.
+- **`./demo up` stops with `content not found`.** The DASH package of [Content](#4-content) is missing.
+- **cmake for the gNB reports that `yaml-cpp` is not found.** The gNB requires it (`pkg_check_modules(... REQUIRED yaml-cpp)`
+  in its `FindYAMLCPP.cmake`) and `libyaml-cpp-dev` provides it (`yaml-cpp.pc`).
+- **cmake does not stop when ZeroMQ is missing.** `-DENABLE_ZEROMQ=ON` only searches for it (`find_package(ZeroMQ)`
+  without `REQUIRED` in `srsRAN_Project_mbs`), so install `libzmq3-dev` before configuring the gNB. The configure output
+  says `Found libZEROMQ: ...` when it was found and `libZEROMQ not found.` when it was not, and goes on in both cases.
+- **`upf.log` shows `Invalid packet [IP version:6]` and a few `ogs_write() failed (5:Input/output error)`
+  in the seconds after the UE attaches.** The UE's IPv6 neighbour discovery arriving on an IPv4 tunnel, and
+  the TUN device not yet ready for the first packets. Nothing downstream is affected; a healthy run shows
+  them too.
+- **The player never starts, and every segment reaches the client about two minutes after the origin wrote
+  it** (`rt-mbs-client.log` stores segment N while the origin writes N+24; `mbstf.log` polls the manifest with
+  `MEDIA SEGS: 0` for minutes after the start). The MBSTF links a stale `libmpd++` from `/usr/local` instead
+  of its wrap: see the end of [Build the components](#23-build-the-components).
 - **The UE does not attach** (`tun_bcastue got no address within Ns`; `ue_bcast.log` stays empty and
   `gnb.log` shows no RACH). The ZeroMQ radio misses its deadlines on a busy machine: stop other work, never
   build while the demo runs, let the load settle, and run one channel (`DEMO_CHANNELS=mwc-tv-1 ./demo up`).

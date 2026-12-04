@@ -20,6 +20,10 @@ channels:
       defaultContentType: "text/plain"
       pathOverrides:
         - { match: "*.mpd", contentType: "application/dash+xml", cacheControl: "no-cache" }
+        # DASH init and media segments; the audio segments share the type, a file pattern cannot tell
+        # them apart. Without this they travel as text/plain from here to the dashboard.
+        - { match: "*.m4s", contentType: "video/mp4" }
+        - { match: "*.mp4", contentType: "video/mp4" }
         - { match: "carousel", contentType: 'application/3gpp-mbs-object-manifest+json;version="Rel17"' }
         - { match: "carousel-live", contentType: 'application/3gpp-mbs-object-manifest+json;version="Rel17"' }
         - { match: "collection-manifest", contentType: 'application/3gpp-mbs-object-manifest+json;version="Rel17"' }

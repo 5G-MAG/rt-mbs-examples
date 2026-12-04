@@ -230,7 +230,17 @@ check_paths() {
         path="${spec#*:}"
         [ -n "$path" ] || continue
         [ -e "$path" ] || echo "bin ${spec%%:*} $path"
-    done)
+    done
+    # The daemons that 01-start-core-nfs.sh and 02-start-mbs-function.sh start from the build
+    # directories OPEN5GS_BUILD, MBSF_BUILD and MBSTF_BUILD, one by one: a checkout that is present
+    # but not built passed the directory checks above and failed inside the start script.
+    if [ -n "${OPEN5GS_BUILD:-}" ]; then
+        for nf in nrf ausf udm udr pcf nssf bsf upf smf amf; do
+            [ -e "$OPEN5GS_BUILD/src/$nf/open5gs-${nf}d" ] || echo "bin OPEN5GS_BUILD $OPEN5GS_BUILD/src/$nf/open5gs-${nf}d"
+        done
+    fi
+    [ -z "${MBSF_BUILD:-}" ] || [ -e "$MBSF_BUILD/src/mbsf/open5gs-mbsfd" ] || echo "bin MBSF_BUILD $MBSF_BUILD/src/mbsf/open5gs-mbsfd"
+    [ -z "${MBSTF_BUILD:-}" ] || [ -e "$MBSTF_BUILD/src/mbstf/open5gs-mbstfd" ] || echo "bin MBSTF_BUILD $MBSTF_BUILD/src/mbstf/open5gs-mbstfd")
 
     if [ -z "$report" ]; then
         ok "all component checkouts and binaries found"
@@ -333,6 +343,26 @@ check_dvbi() {
     return 0
 }
 
+# Meson takes an installed library over the wrap subproject, so an MBSTF built on a machine with an
+# earlier `ninja install` of libmpd++ or libxml++ under /usr/local runs that copy, however old. A
+# stale libmpd++ held every segment back by two minutes and the player never started, while every
+# other check passed. A warning, not a block: the installed copy may be as new as the wrap.
+check_mbstf_libs() {
+    local demo_dir; demo_dir=$(demo_dir "${1:-}")
+    local bin
+    bin=$(cd "$demo_dir" && set +eu && source ./env.sh 2>/dev/null && \
+          echo "${MBSTF_BUILD:-${MBSTF_DIR:-}/build}/src/mbstf/open5gs-mbstfd")
+    [ -x "$bin" ] && command -v ldd >/dev/null 2>&1 || return 0
+    local installed
+    installed=$(ldd "$bin" 2>/dev/null | awk '$3 ~ /^\/usr\/local\// {print $1 " from " $3}')
+    [ -z "$installed" ] && return 0
+    warn "the MBSTF links installed libraries, not its wrap subprojects:"
+    echo "$installed" | sed 's/^/        /'
+    echo "        if one is older than its wrap, rebuild the MBSTF with the wrap forced:"
+    echo "        rm -rf build && meson setup build --force-fallback-for=mpd++ && ninja -C build"
+    return 0
+}
+
 doctor() {
     detect_self
     echo "Checks:"
@@ -343,6 +373,7 @@ doctor() {
     check_memory      || rc=1
     check_radio_ports || rc=1
     check_mbms        || true
+    check_mbstf_libs "${1:-}" || true
     check_dvbi        || rc=1
     echo
     if [ "$rc" -eq 0 ]; then
