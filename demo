@@ -230,7 +230,17 @@ check_paths() {
         path="${spec#*:}"
         [ -n "$path" ] || continue
         [ -e "$path" ] || echo "bin ${spec%%:*} $path"
-    done)
+    done
+    # The daemons that 01-start-core-nfs.sh and 02-start-mbs-function.sh start from the build
+    # directories OPEN5GS_BUILD, MBSF_BUILD and MBSTF_BUILD, one by one: a checkout that is present
+    # but not built passed the directory checks above and failed inside the start script.
+    if [ -n "${OPEN5GS_BUILD:-}" ]; then
+        for nf in nrf ausf udm udr pcf nssf bsf upf smf amf; do
+            [ -e "$OPEN5GS_BUILD/src/$nf/open5gs-${nf}d" ] || echo "bin OPEN5GS_BUILD $OPEN5GS_BUILD/src/$nf/open5gs-${nf}d"
+        done
+    fi
+    [ -z "${MBSF_BUILD:-}" ] || [ -e "$MBSF_BUILD/src/mbsf/open5gs-mbsfd" ] || echo "bin MBSF_BUILD $MBSF_BUILD/src/mbsf/open5gs-mbsfd"
+    [ -z "${MBSTF_BUILD:-}" ] || [ -e "$MBSTF_BUILD/src/mbstf/open5gs-mbstfd" ] || echo "bin MBSTF_BUILD $MBSTF_BUILD/src/mbstf/open5gs-mbstfd")
 
     if [ -z "$report" ]; then
         ok "all component checkouts and binaries found"
