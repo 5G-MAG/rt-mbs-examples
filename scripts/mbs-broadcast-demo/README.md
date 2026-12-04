@@ -76,7 +76,8 @@ container with only these packages (about 20 minutes; `--quick` leaves out the t
 #### 2.1 Clone the repositories
 
 Clone each component in this layout, which the scripts expect without any configuration. The branches are
-the release branches: `5mbs` on the forks, whose `main` tracks upstream, and `main`, the default, on the
+the release branches: `5mbs` on the forks (`open5gs` and `srsRAN_Project_mbs` also have a `main`, a snapshot of upstream
+without MBS work; `srsRAN_4G_mbs` has no `main`, and `5mbs` is its default branch), and `main`, the default, on the
 others. They carry the work of the development branches once it is merged; until then,
 [Release pins and the pins for testing](#5-release-pins-and-the-pins-for-testing) says how to run the
 development branches instead.
