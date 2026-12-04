@@ -363,6 +363,9 @@ sudo ip netns exec ns-gnb curl -s http://127.0.0.1:3031/mbs-client-api/x-5gmag-u
 Logs are in `scripts/mbs-broadcast-demo/run/logs/`.
 
 - **`./demo up` stops with `content not found`.** The DASH package of [Content](#4-content) is missing.
+- **cmake for the gNB reports that `yaml-cpp` is not found.** `libyaml-cpp-dev` provides it (`yaml-cpp.pc`).
+- **cmake does not stop when ZeroMQ is missing.** `-DENABLE_ZEROMQ=ON` only searches for it (`find_package(ZeroMQ)`
+  without `REQUIRED` in `srsRAN_Project_mbs`), so install `libzmq3-dev` before configuring the gNB.
 - **`upf.log` shows `Invalid packet [IP version:6]` and a few `ogs_write() failed (5:Input/output error)`
   in the seconds after the UE attaches.** The UE's IPv6 neighbour discovery arriving on an IPv4 tunnel, and
   the TUN device not yet ready for the first packets. Nothing downstream is affected; a healthy run shows
