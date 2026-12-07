@@ -1,7 +1,7 @@
 // Starts rt-media-origin on an ephemeral local port with media-origin.yaml and checks what the MBSTF
-// relies on the media origin for: the media type of the object manifests and of a DASH manifest, the
-// caching headers, conditional requests, and the chain of redirects. It needs an rt-media-origin that has
-// the channel option output.defaultContentType. No dependency beyond Node itself.
+// relies on the media origin for: the media type of the object manifests, of a DASH manifest and of
+// its segments, the caching headers, conditional requests, and the chain of redirects. It needs an
+// rt-media-origin that has the channel option output.defaultContentType. No dependency beyond Node itself.
 //
 //   MEDIA_ORIGIN_DIR=<rt-media-origin checkout, npm install done> node media-origin/test/media-origin.test.js
 const assert = require('assert');
@@ -57,6 +57,8 @@ async function main() {
   fs.mkdirSync(path.join(publicDir, 'tv'));
   fs.writeFileSync(path.join(publicDir, 'tv', 'manifest.mpd'), '<?xml version="1.0"?><MPD/>');
   fs.writeFileSync(path.join(publicDir, 'tv', 'chunk-stream0-00001.m4s'), 'segment');
+  fs.writeFileSync(path.join(publicDir, 'tv', 'init-stream0.mp4'), 'init');
+  fs.writeFileSync(path.join(publicDir, 'tv', 'segment.dat'), 'segment');
   fs.writeFileSync(path.join(publicDir, 'tv', 'other.mpd'), '<?xml version="1.0"?><MPD/>');
 
   const port = await freePort();
@@ -87,8 +89,15 @@ async function main() {
       assert.strictEqual(r.headers['content-type'], 'application/dash+xml');
       assert.strictEqual(r.headers['cache-control'], 'no-cache');
     });
-    await check('/tv/chunk-stream0-00001.m4s: the declared default, not the extension', async () => {
-      const r = await get(port, '/tv/chunk-stream0-00001.m4s');
+    for (const name of ['chunk-stream0-00001.m4s', 'init-stream0.mp4']) {
+      await check(`/tv/${name}: the *${path.extname(name)} pattern declares video/mp4, default caching`, async () => {
+        const r = await get(port, '/tv/' + name);
+        assert.strictEqual(r.headers['content-type'], 'video/mp4');
+        assert.strictEqual(r.headers['cache-control'], 'max-age=30');
+      });
+    }
+    await check('/tv/segment.dat: no pattern matches, the declared default, not the extension', async () => {
+      const r = await get(port, '/tv/segment.dat');
       assert.strictEqual(r.headers['content-type'], 'text/plain');
       assert.strictEqual(r.headers['cache-control'], 'max-age=30');
     });
