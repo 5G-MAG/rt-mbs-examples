@@ -174,9 +174,12 @@ RADIO_HOST=127.0.0.1
 RADIO_PORT=$RADIO_API_PORT
 EOF
 
+# Resolve node as this user: the application starts through sudo, whose PATH (secure_path) does not
+# contain a per-user install such as nvm's ~/.nvm/versions/node/*/bin, so a bare "node" fails there.
+NODE_BIN="$(command -v node)" || die "node not found on PATH"
 [[ -d "$APP_DIR/node_modules" ]] || { log "installing rt-mbs-application deps"; (cd "$APP_DIR" && npm install --no-audit --no-fund); }
-log "starting rt-mbs-application in $NETNS"
-run_bg_netns_root "rt-mbs-application" app "bash" "-c" "cd '$APP_DIR' && node app.js"
+log "starting rt-mbs-application in $NETNS (node: $NODE_BIN)"
+run_bg_netns_root "rt-mbs-application" app "bash" "-c" "cd '$APP_DIR' && '$NODE_BIN' app.js"
 sleep 1
 
 log "starting socat relay: $VETH_NS_ADDR:$APP_PORT (in $NETNS) -> loopback:$APP_PORT (in $NETNS)"
@@ -208,9 +211,15 @@ EOF
 
 [[ -d "$PROVIDER_DIR/node_modules" ]] || { log "installing rt-mbs-application-provider deps"; (cd "$PROVIDER_DIR" && npm install --no-audit --no-fund); }
 log "starting rt-mbs-application-provider on the host"
-run_bg "rt-mbs-application-provider" provider bash -c "cd '$PROVIDER_DIR' && node server.js"
+run_bg "rt-mbs-application-provider" provider bash -c "cd '$PROVIDER_DIR' && '$NODE_BIN' server.js"
 
-wait_for_http "http://$VETH_NS_ADDR:$APP_PORT/" 15 || log "WARNING: rt-mbs-application not reachable yet at http://$VETH_NS_ADDR:$APP_PORT/ -- check $LOG_DIR/app.log"
+if ! wait_for_http "http://$VETH_NS_ADDR:$APP_PORT/" 15; then
+    # A portal that already exited (a port in use, a module missing) must stop the run here, with
+    # its last words, rather than end it with a dashboard URL that does not answer.
+    sudo -n kill -0 "$(cat "$PID_DIR/app.pid" 2>/dev/null)" 2>/dev/null \
+        || die "rt-mbs-application exited -- $LOG_DIR/app.log ends with: $(tail -n 3 "$LOG_DIR/app.log" 2>/dev/null | tr '\n' ' ')"
+    log "WARNING: rt-mbs-application not reachable yet at http://$VETH_NS_ADDR:$APP_PORT/ -- check $LOG_DIR/app.log"
+fi
 wait_for_http "http://127.0.0.1:$PROVIDER_PORT/" 15 || log "WARNING: rt-mbs-application-provider not reachable yet -- check $LOG_DIR/provider.log"
 
 log "rt-mbs-client / rt-mbs-application / rt-mbs-application-provider started"
