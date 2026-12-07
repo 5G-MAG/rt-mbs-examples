@@ -349,9 +349,12 @@ check_dvbi() {
 # other check passed. A warning, not a block: the installed copy may be as new as the wrap.
 check_mbstf_libs() {
     local demo_dir; demo_dir=$(demo_dir "${1:-}")
-    local bin
-    bin=$(cd "$demo_dir" && set +eu && source ./env.sh 2>/dev/null && \
-          echo "${MBSTF_BUILD:-${MBSTF_DIR:-}/build}/src/mbstf/open5gs-mbstfd")
+    local paths src build bin
+    paths=$(cd "$demo_dir" && set +eu && source ./env.sh 2>/dev/null && \
+            printf '%s\n%s\n' "${MBSTF_DIR:-}" "${MBSTF_BUILD:-${MBSTF_DIR:-}/build}")
+    src=$(sed -n 1p <<<"$paths")
+    build=$(sed -n 2p <<<"$paths")
+    bin="$build/src/mbstf/open5gs-mbstfd"
     [ -x "$bin" ] && command -v ldd >/dev/null 2>&1 || return 0
     local installed
     installed=$(ldd "$bin" 2>/dev/null | awk '$3 ~ /^\/usr\/local\// {print $1 " from " $3}')
@@ -359,7 +362,10 @@ check_mbstf_libs() {
     warn "the MBSTF links installed libraries, not its wrap subprojects:"
     echo "$installed" | sed 's/^/        /'
     echo "        if one is older than its wrap, rebuild the MBSTF with the wrap forced:"
-    echo "        rm -rf build && meson setup build --force-fallback-for=mpd++ && ninja -C build"
+    # Absolute paths with a cd first: the line is pasted from wherever doctor ran, and a bare
+    # `rm -rf build` there would remove the wrong directory.
+    printf '        cd %q && rm -rf %q && meson setup %q --force-fallback-for=mpd++ && ninja -C %q\n' \
+        "$src" "$build" "$build" "$build"
     return 0
 }
 
