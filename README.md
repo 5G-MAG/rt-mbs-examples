@@ -36,9 +36,12 @@
 Example projects that use the other 5G-MAG MBS repositories, and tools to implement and test new MBS
 features. This repository builds none of them: it starts and provisions what you have built.
 
-**Start here:** the [Broadcast demo](scripts/mbs-broadcast-demo/README.md) brings up the whole stack
-from a cold start and plays content end to end over the radio interface. It needs no radio hardware:
-the gNB and UE run over a ZeroMQ software radio. Its README lists what to install, clone and build.
+**Start here:** the [MBS Broadcast demo](scripts/mbs-broadcast-demo/README.md) brings up the whole stack
+from a cold start and plays content end-to-end over the radio interface. Its README lists what to install,
+clone and build.
+
+The demo needs no physical radio hardware: a software-based UE connects to the gNodeB via a
+[ZeroMQ](https://zeromq.org/)-based Software-Defined Radio interface.
 
 | Folder | What it is |
 |---|---|
@@ -94,13 +97,13 @@ There is no install step. Everything is run from the working copy.
 ./demo down --all          # stops all three demos, in every repository it can find
 ```
 
-`./demo up` with no name starts the Broadcast demo. It runs the checks first and refuses to start on a
-conflict, naming what to stop (`--force` starts anyway). The Broadcast demo cannot run together with
-the MBMS demo (rt-mbms-examples), which uses the same ZMQ radio ports 2100 and 2101, or with the DVB-I
-demo (rt-dvb-i-examples), which uses the same media origin port 3004.
+`./demo up` with no name starts the Broadcast demo. It runs the checks first and refuses to start on a conflict, naming what to stop (`--force` starts anyway).
 
-Where the demo finds its components, and what content it plays, is described in
-[the Broadcast demo README](scripts/mbs-broadcast-demo/README.md#4-content).
+Where the demo finds its components, and what content it plays, is described in [the MBS Broadcast demo README](scripts/mbs-broadcast-demo/README.md#4-content).
+
+Note the following:
+- The MBS Broadcast demo cannot run at the same time as the MBMS demo (rt-mbms-examples), which uses the same ZMQ radio ports 2100 and 2101.
+- The MBS Broadcast demo cannot run at the same time as the DVB-I demo (rt-dvb-i-examples), which uses the same media origin port 3004.
 
 ## Acknowledgements
 
@@ -108,9 +111,7 @@ The reference implementation of the MBS features was partially funded by the Eur
 
 ## Contributing
 
-Contributions are welcome. How to raise an issue, fork the repository and open a pull request, and
-the Contributor License Agreement required before code can be merged, are described at
-<https://www.5g-mag.com/contributing>.
+Contributions are welcome. How to raise an issue, fork the repository and open a pull request, and the Contributor License Agreement required before code can be merged, are described at <https://www.5g-mag.com/contributing>.
 
 ## License
 
