@@ -117,6 +117,31 @@ mbs_opt intra_fsai "${MBS_INTRA_FSAI:-}"
 mbs_opt max_pdcch_alloc_attempts_per_slot "${MBS_MAX_PDCCH_ATTEMPTS_PER_SLOT:-}"
 mbs_opt max_crbs_reserved_for_mcch_per_slot "${MBS_MAX_CRBS_RESERVED_FOR_MCCH:-}"
 
+# cfr-ConfigMCCH-MTCH-r17 of SIB20 (TS 38.331 V18.10.0, clause 6.3.2): the common frequency resource (CFR) the MCCH and the
+# MTCH are sent in. Neither variable set, the IE carries no location and the CFR is CORESET#0, as before. Either one makes
+# the gNB signal a location:
+#   MBS_CFR_SAME_AS_SIB1=true       sameAsSib1ConfiguredLocationAndBW: the CFR is the initial DL BWP of SIB1
+#   MBS_CFR_LOCATION_AND_BW=<RIV>   locationAndBandwidth, INTEGER (0..37949), the RIV with N = 275 counted from offsetToCarrier
+# The gNB reads the two options in the order it gets them, and both set would leave the result to that order, so only
+# one is accepted here. The gNB itself refuses a location that does not contain the initial DL BWP or leaves the carrier.
+mbs_cfr_opts() {
+    local same="${MBS_CFR_SAME_AS_SIB1:-}" loc="${MBS_CFR_LOCATION_AND_BW:-}"
+    case "$same" in
+        ''|false) same="" ;;
+        true) ;;
+        *) die "MBS_CFR_SAME_AS_SIB1 must be true or false, not '$same'" ;;
+    esac
+    if [[ -n "$loc" ]]; then
+        [[ "$loc" =~ ^[0-9]{1,5}$ ]] && (( 10#$loc <= 37949 )) \
+            || die "MBS_CFR_LOCATION_AND_BW must be a number from 0 to 37949, not '$loc'"
+        [[ -z "$same" ]] || die "MBS_CFR_SAME_AS_SIB1 and MBS_CFR_LOCATION_AND_BW are alternatives: set only one"
+        loc=$((10#$loc))
+    fi
+    mbs_opt use_sib1_conf "$same"
+    mbs_opt location_and_bw "$loc"
+}
+mbs_cfr_opts
+
 # GNB_PCAP=1 also captures F1AP, E1AP and MAC (with the RRC messages of the broadcast, SIB20 and the MCCH); the files are
 # written when the gNB stops, and TShark decodes them (they use the Exported PDU format)
 gnb_pcap=false

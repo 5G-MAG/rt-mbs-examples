@@ -358,6 +358,15 @@ refused (the gNB log says which identifiers the session and the cells have). Sta
 example `MBS_INTRA_FSAI=7`, which a session with `mbsFSAId` `000007` then matches) to have the cell broadcast it in SIB21; that
 schedules a third SI message, so the SI periods become 64 frames instead of 32.
 
+The MCCH and the MTCH are sent in CORESET#0 unless SIB20 gives them a common frequency resource (CFR).
+TS 38.331 V18.10.0 clause 6.3.2, cfr-ConfigMCCH-MTCH-r17: "If the field is absent, the CFR for broadcast or multicast has the same location and size as CORESET#0."
+The demo cell signals none. Start the demo with `MBS_CFR_SAME_AS_SIB1=true` to signal
+`sameAsSib1ConfiguredLocationAndBW`, which makes the CFR the initial DL BWP of SIB1 (the 52 PRBs of the 10 MHz cell, where
+CORESET#0 has 48), or with `MBS_CFR_LOCATION_AND_BW=<RIV>` to signal `locationAndBandwidth` (an integer from 0 to 37949). Set
+only one of them. The gNB refuses to start with a location that does not contain the initial DL BWP or that leaves the carrier.
+Both need an `ocudu` gNB that has the CFR support; one built before it refuses the configuration.
+`tests/test-cfr-config.sh` checks the two variables and the configuration the script writes.
+
 The PACKET distribution method (Application Provider, `distrMethod` PACKET) delivers each datagram to the UE as an IP packet on
 `tun_bcastue`, with the source address the MBSTF uses for the session (`BCAST_SSM_SOURCE`, a loopback address in this demo). Linux
 discards multicast with a loopback source that arrives on another interface, so a UDP socket of an application in the UE namespace
