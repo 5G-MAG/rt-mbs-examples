@@ -364,7 +364,7 @@ The demo cell signals none. Start the demo with `MBS_CFR_SAME_AS_SIB1=true` to s
 `sameAsSib1ConfiguredLocationAndBW`, which makes the CFR the initial DL BWP of SIB1 (the 52 PRBs of the 10 MHz cell, where
 CORESET#0 has 48), or with `MBS_CFR_LOCATION_AND_BW=<RIV>` to signal `locationAndBandwidth` (an integer from 0 to 37949). Set
 only one of them. The gNB refuses to start with a location that does not contain the initial DL BWP or that leaves the carrier.
-Both need an `ocudu` gNB that has the CFR support; one built before it refuses the configuration.
+Both need an `ocudu` gNB that has the CFR support, which its `feature/mbs-broadcast-rel19` branch has; a gNB built before it refuses the configuration.
 `tests/test-cfr-config.sh` checks the two variables and the configuration the script writes.
 
 The PACKET distribution method (Application Provider, `distrMethod` PACKET) delivers each datagram to the UE as an IP packet on
@@ -445,7 +445,7 @@ DEMO_CHANNELS=mwc-tv-1 ./start-all.sh      # or: DEMO_CHANNELS=mwc-tv-1 ./demo u
 ### 5. Testing work that has not merged yet
 
 Everything above describes the **Release 19** layout as it is once the work is merged: the release branches (`5mbs` on the forks, the default branch of the `rt-mbs-*` components).
-Until then the work is on the `feature/mbs-broadcast-rel19` branches and, for `ocudu`, on `5mbs-development`; the release branches do not hold it yet. While a change is still
+Until then the work is on the `feature/mbs-broadcast-rel19` branches, `ocudu` included (it starts from the tip of `5mbs-development` and adds the CFR support); the release branches do not hold it yet. While a change is still
 under review, the branch these instructions name may not be the branch under test, and the two will disagree.
 
 To test unmerged work, check the relevant branch out in **every** repository that has it, not just the
@@ -455,7 +455,7 @@ branches produces failures that read as defects in whichever component happens t
 Taking the branches of section 6 as the example, since the same branch name does not exist in every repository:
 
 ```bash
-for pair in open5gs:feature/mbs-broadcast-rel19 ocudu:5mbs-development srsRAN_4G_mbs:feature/mbs-broadcast-rel19 \
+for pair in open5gs:feature/mbs-broadcast-rel19 ocudu:feature/mbs-broadcast-rel19 srsRAN_4G_mbs:feature/mbs-broadcast-rel19 \
             rt-mbs/rt-mbs-function:feature/mbs-broadcast-rel19 rt-mbs/rt-mbs-transport-function:feature/mbs-broadcast-rel19 \
             rt-mbs/rt-mbs-client:feature/mbs-broadcast-rel19 rt-mbs/rt-mbs-application:feature/mbs-broadcast-rel19 \
             rt-mbs/rt-mbs-application-provider:feature/mbs-broadcast-rel19 \
@@ -537,6 +537,8 @@ wraps, at the commits in the table. The chain test was run once on these trees:
 | rt-mbs-application | `feature/mbs-broadcast-rel19` | `ac2dab189d` |
 | rt-mbs-application-provider | `feature/mbs-broadcast-rel19` | `37f52fb564` |
 | rt-mbs-examples | `feature/mbs-broadcast-rel19` | `ac65a568da` |
+
+`6f048c3028` was the tip of `5mbs-development` then. The `feature/mbs-broadcast-rel19` branch of `ocudu` starts from it and is the gNB branch of this line from now on.
 
 `./demo up` was run seven times on these trees: in the run above, once right after it, and then five times in a row, each followed by `./demo down` (with the two
 commits that follow `ac65a568da` on this branch). Six of the seven brought the UE's PDU session up, in 53 to 60 seconds, and `./demo down` returned 0 in all five

@@ -59,12 +59,12 @@ echo "package list from the README: $(wc -w < "$WORK/pkgs") packages"
 
 SRC="$WORK/tree"
 mkdir -p "$SRC/rt-mbs"
-# The Release 19 branch of each component, as the demo README describes: feature/mbs-broadcast-rel19, and 5mbs for the gNB (its radio side
-# stays on Release 18). --branch overrides it for all.
+# The Release 19 branch of each component, as the demo README describes: feature/mbs-broadcast-rel19, and 5mbs for the deprecated
+# srsRAN_Project_mbs, which has no Release 19 branch. --branch overrides it for all.
 branch_of() {
     if [ -n "$BRANCH" ]; then echo "$BRANCH"; return; fi
     case "$1" in
-        ocudu|srsRAN_Project_mbs)                         echo 5mbs ;;
+        srsRAN_Project_mbs)                               echo 5mbs ;;
         *)                                                echo feature/mbs-broadcast-rel19 ;;
     esac
 }
