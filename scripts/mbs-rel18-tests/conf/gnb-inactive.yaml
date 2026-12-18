@@ -1,0 +1,4 @@
+# The UE goes to RRC_INACTIVE after 10 s without unicast data.
+cu_cp:
+  enable_rrc_inactive: true
+  inactivity_timer: 10

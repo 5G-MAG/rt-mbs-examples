@@ -46,6 +46,7 @@ The demo needs no physical radio hardware: a software-based UE connects to the g
 | Folder | What it is |
 |---|---|
 | [scripts/mbs-broadcast-demo](scripts/mbs-broadcast-demo/README.md) | The whole MBS Broadcast stack, from 5G Core to UE and player |
+| [scripts/mbs-rel18-tests](scripts/mbs-rel18-tests/README.md) | Guide to the Rel-18 MBS functions of the core, gNB and UE, with one test per function |
 | [templates](templates/README.md) | MBS User Services and Ingest Sessions, provisioned from a template |
 | [media-origin](media-origin/) | The configuration of [rt-media-origin](https://github.com/5G-MAG/rt-media-origin) that serves the objects the MBSTF pulls, fixture objects and a test |
 | [mbs-docker-setup](mbs-docker-setup/) | The Broadcast demo in Docker containers, every image built from the repositories |

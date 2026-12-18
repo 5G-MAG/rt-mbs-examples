@@ -1,0 +1,5 @@
+# The gNB chooses the leg (PTM or PTP) of each joined UE. With no minimum saving, the only UE of the tests gets the
+# session by PTP; with the default value, a UE with a good channel stays on PTM.
+mbs:
+  ptp_leg_policy: true
+  ptp_leg_min_saving: 0

@@ -1,0 +1,16 @@
+# Over the air: USRP N310, 10 MHz cell. Change device_args, the gains and the clock for your device.
+cell_cfg:
+  channel_bandwidth_MHz: 10
+  pdcch:
+    common:
+      coreset0_index: 8
+ru_sdr:
+  device_driver: uhd
+  device_args: @GNB_USRP_ARGS@
+  # An N3xx has no 11.52 Msps; a B200 family device can use 11.52.
+  srate: 15.36
+  otw_format: sc16
+  clock: internal
+  sync: internal
+  tx_gain: 30
+  rx_gain: 50

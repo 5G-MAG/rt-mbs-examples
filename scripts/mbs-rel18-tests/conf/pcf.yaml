@@ -1,0 +1,15 @@
+db_uri: mongodb://127.0.0.1/open5gs
+logger:
+  file:
+    path: @RUN@/log/pcf.log
+global:
+  max:
+    ue: 1024
+pcf:
+  sbi:
+    server:
+      - address: 127.0.0.13
+        port: 7777
+    client:
+      scp:
+        - uri: http://127.0.0.200:7777

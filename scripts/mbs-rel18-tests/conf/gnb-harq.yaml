@@ -1,0 +1,3 @@
+# Multicast HARQ-ACK feedback, ACK/NACK mode: lost blocks are retransmitted with the G-RNTI or the C-RNTI.
+mbs:
+  multicast_harq_feedback: true

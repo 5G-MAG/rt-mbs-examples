@@ -1,0 +1,5 @@
+# Multicast with DCI format 4_2, which enables or disables the HARQ-ACK of each PDSCH (dci-enabler).
+mbs:
+  multicast_harq_feedback: true
+  multicast_size_dci_4_2: 60
+  multicast_harq_dci_enabler: true

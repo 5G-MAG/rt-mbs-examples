@@ -1,0 +1,14 @@
+logger:
+  file:
+    path: @RUN@/log/bsf.log
+global:
+  max:
+    ue: 1024
+bsf:
+  sbi:
+    server:
+      - address: 127.0.0.15
+        port: 7777
+    client:
+      scp:
+        - uri: http://127.0.0.200:7777
