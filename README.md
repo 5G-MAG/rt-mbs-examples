@@ -117,17 +117,37 @@ Note the following:
 - The MBS Broadcast demo cannot run at the same time as the MBMS demo (rt-mbms-examples), which uses the same ZMQ radio ports 2100 and 2101.
 - The MBS Broadcast demo cannot run at the same time as the DVB-I demo (rt-dvb-i-examples), which uses the same media origin port 3004.
 
-## Running the Rel-18 tests
+## Running Multicast
+
+Multicast runs with the [Rel-18 tests](scripts/mbs-rel18-tests/README.md): they start the 5G Core, the gNB and the UE,
+create a multicast session in the MB-SMF, and the UE joins it and receives its data. They do not start the MBSF, the
+MBSTF or the player.
 
 ```bash
 cd scripts/mbs-rel18-tests
-cp local.env.example local.env     # and set where your open5gs, ocudu and srsRAN_4G_mbs builds are
-tests/multicast.sh                 # one test
-./run-all.sh                       # all of them
+cp local.env.example local.env     # once; set where your open5gs, ocudu and srsRAN_4G_mbs builds are
+
+tests/multicast.sh                 # join, delivery, deactivation, activation and leave: the one to start with
+tests/multicast-harq.sh 4_1        # the UE acknowledges the data; 4_2 uses DCI format 4_2
+tests/multicast-ptp.sh             # delivery to one UE by its PTP leg
+tests/multicast-late-join.sh       # a UE joins while the session transmits
+tests/multicast-inactive.sh        # group paging brings back a UE in RRC_INACTIVE
+tests/multicast-release.sh session # the network releases the PDU session; or "deregistration"
 ```
 
 Each test starts its own lab, prints `PASS` or `FAIL` for each check, and stops the lab. Stop the Broadcast demo first.
-[The guide](scripts/mbs-rel18-tests/README.md) explains each test, the options that activate each function, and the known limitations.
+
+To start the lab and keep it running, see [Using the lab by hand](scripts/mbs-rel18-tests/README.md#using-the-lab-by-hand).
+
+## Running all the Rel-18 tests
+
+```bash
+cd scripts/mbs-rel18-tests
+./run-all.sh                       # Multicast, and tests/broadcast.sh
+```
+
+[The guide](scripts/mbs-rel18-tests/README.md) explains each test, the options that activate each function, and the
+known limitations.
 
 ## Acknowledgements
 
