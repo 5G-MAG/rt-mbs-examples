@@ -1,0 +1,21 @@
+logger:
+  file:
+    path: @RUN@/log/udm.log
+global:
+  max:
+    ue: 1024
+udm:
+  hnet:
+    - id: 1
+      scheme: 1
+      key: @HNET@/curve25519-1.key
+    - id: 2
+      scheme: 2
+      key: @HNET@/secp256r1-2.key
+  sbi:
+    server:
+      - address: 127.0.0.12
+        port: 7777
+    client:
+      scp:
+        - uri: http://127.0.0.200:7777

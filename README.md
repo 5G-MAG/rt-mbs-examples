@@ -4,8 +4,8 @@
 
 <p align="center">
   Examples and development tools for the 5G-MAG MBS implementation: an end-to-end MBS Broadcast demo
-  from 5G Core to UE, a Docker Compose setup, a media origin, REST API collections, tmux scripts
-  and API tests.
+  from 5G Core to UE, a guide and tests of the new MBS Broadcast and Multicast functions, a Docker
+  Compose setup, a media origin, REST API collections, tmux scripts and API tests.
 </p>
 
 <p align="center">
@@ -29,23 +29,31 @@
 |  |  |
 |---|---|
 | **Implements** | No specification of its own: it starts, provisions and tests the other 5G-MAG MBS repositories |
-| **Part of** | [5G Multicast Broadcast Services (MBS)](https://www.5g-mag.com/reference-tools/5g-mbs/), alongside [open5gs](https://github.com/5G-MAG/open5gs), [rt-5gc-service-consumers](https://github.com/5G-MAG/rt-5gc-service-consumers), [rt-libflute](https://github.com/5G-MAG/rt-libflute), [rt-mbs-application](https://github.com/5G-MAG/rt-mbs-application), [rt-mbs-application-provider](https://github.com/5G-MAG/rt-mbs-application-provider), [rt-mbs-client](https://github.com/5G-MAG/rt-mbs-client), [rt-mbs-function](https://github.com/5G-MAG/rt-mbs-function), [rt-mbs-transport-function](https://github.com/5G-MAG/rt-mbs-transport-function), [rt-media-origin](https://github.com/5G-MAG/rt-media-origin), [srsRAN_4G_mbs](https://github.com/5G-MAG/srsRAN_4G_mbs), [srsRAN_Project_mbs](https://github.com/5G-MAG/srsRAN_Project_mbs) |
+| **Part of** | [5G Multicast Broadcast Services (MBS)](https://www.5g-mag.com/reference-tools/5g-mbs/), alongside [ocudu](https://github.com/5G-MAG/ocudu), [open5gs](https://github.com/5G-MAG/open5gs), [rt-5gc-service-consumers](https://github.com/5G-MAG/rt-5gc-service-consumers), [rt-libflute](https://github.com/5G-MAG/rt-libflute), [rt-mbs-application](https://github.com/5G-MAG/rt-mbs-application), [rt-mbs-application-provider](https://github.com/5G-MAG/rt-mbs-application-provider), [rt-mbs-client](https://github.com/5G-MAG/rt-mbs-client), [rt-mbs-function](https://github.com/5G-MAG/rt-mbs-function), [rt-mbs-transport-function](https://github.com/5G-MAG/rt-mbs-transport-function), [rt-media-origin](https://github.com/5G-MAG/rt-media-origin), [srsRAN_4G_mbs](https://github.com/5G-MAG/srsRAN_4G_mbs), [srsRAN_Project_mbs](https://github.com/5G-MAG/srsRAN_Project_mbs) |
 
 ## Introduction
 
 Example projects that use the other 5G-MAG MBS repositories, and tools to implement and test new MBS
 features. This repository builds none of them: it starts and provisions what you have built.
 
-**Start here:** the [MBS Broadcast demo](scripts/mbs-broadcast-demo/README.md) brings up the whole stack
-from a cold start and plays content end-to-end over the radio interface. Its README lists what to install,
-clone and build.
+**Start here**, depending on what you want to do:
 
-The demo needs no physical radio hardware: a software-based UE connects to the gNodeB via a
-[ZeroMQ](https://zeromq.org/)-based Software-Defined Radio interface.
+| You want to | Go to | What it brings up |
+|---|---|---|
+| See content played end-to-end | [MBS Broadcast demo](scripts/mbs-broadcast-demo/README.md) | The whole Broadcast stack, from 5G Core to UE and player |
+| Know what is new in MBS Broadcast and Multicast in the core, gNB and UE, and try it | [MBS Rel-18 tests](scripts/mbs-rel18-tests/README.md) | 5G Core, gNB and UE only, with one test per function |
+
+The MBS Rel-18 tests cover Broadcast and Multicast: join and leave, activation and deactivation, HARQ-ACK
+feedback, PTP delivery, RRC_INACTIVE and session release. Their guide has the list of
+[what is new](scripts/mbs-rel18-tests/README.md#what-is-new) and of [the tests](scripts/mbs-rel18-tests/README.md#tests).
+
+Neither needs physical radio hardware: a software-based UE connects to the gNodeB via a
+[ZeroMQ](https://zeromq.org/)-based Software-Defined Radio interface. The Rel-18 tests can also use two USRPs.
 
 | Folder | What it is |
 |---|---|
 | [scripts/mbs-broadcast-demo](scripts/mbs-broadcast-demo/README.md) | The whole MBS Broadcast stack, from 5G Core to UE and player |
+| [scripts/mbs-rel18-tests](scripts/mbs-rel18-tests/README.md) | Guide to what is new in MBS Broadcast and Multicast in the core, gNB and UE, with one test per function |
 | [templates](templates/README.md) | MBS User Services and Ingest Sessions, provisioned from a template |
 | [media-origin](media-origin/) | The configuration of [rt-media-origin](https://github.com/5G-MAG/rt-media-origin) that serves the objects the MBSTF pulls, fixture objects and a test |
 | [mbs-docker-setup](mbs-docker-setup/) | The Broadcast demo in Docker containers, every image built from the repositories |
@@ -57,9 +65,13 @@ More information is on the [project page](https://www.5g-mag.com/reference-tools
 
 ## Install dependencies
 
-The demo needs a toolchain (GCC 14 or later, Node.js 18 or later, MongoDB) and nine other components
-built first. The `apt` line and the build command for each are in
+The Broadcast demo needs a toolchain (GCC 14 or later, Node.js 18 or later, MongoDB) and nine other
+components built first. The `apt` line and the build command for each are in
 [the Broadcast demo README](scripts/mbs-broadcast-demo/README.md#prerequisites).
+
+The Rel-18 tests need only the 5G Core, the gNB and the UE, from the branches listed in
+[their guide](scripts/mbs-rel18-tests/README.md#components), which also has
+[the build commands](scripts/mbs-rel18-tests/README.md#quick-start).
 
 ## Downloading
 
@@ -70,8 +82,8 @@ cd rt-mbs-examples
 
 ## Building
 
-There is nothing to build. `./demo` starts components you have already built elsewhere, and fails
-with the name of anything it cannot find.
+There is nothing to build. `./demo` and the Rel-18 tests start components you have already built elsewhere, and fail
+with the name of anything they cannot find.
 
 The one exception is the media origin, [rt-media-origin](https://github.com/5G-MAG/rt-media-origin), a
 Node application in its own repository:
@@ -87,7 +99,7 @@ npm install
 
 There is no install step. Everything is run from the working copy.
 
-## Running a demo
+## Running the Broadcast demo
 
 ```bash
 ./demo doctor              # will it start here? changes nothing
@@ -104,6 +116,38 @@ Where the demo finds its components, and what content it plays, is described in 
 Note the following:
 - The MBS Broadcast demo cannot run at the same time as the MBMS demo (rt-mbms-examples), which uses the same ZMQ radio ports 2100 and 2101.
 - The MBS Broadcast demo cannot run at the same time as the DVB-I demo (rt-dvb-i-examples), which uses the same media origin port 3004.
+
+## Running Multicast
+
+Multicast runs with the [Rel-18 tests](scripts/mbs-rel18-tests/README.md): they start the 5G Core, the gNB and the UE,
+create a multicast session in the MB-SMF, and the UE joins it and receives its data. They do not start the MBSF, the
+MBSTF or the player.
+
+```bash
+cd scripts/mbs-rel18-tests
+cp local.env.example local.env     # once; set where your open5gs, ocudu and srsRAN_4G_mbs builds are
+
+tests/multicast.sh                 # join, delivery, deactivation, activation and leave: the one to start with
+tests/multicast-harq.sh 4_1        # the UE acknowledges the data; 4_2 uses DCI format 4_2
+tests/multicast-ptp.sh             # delivery to one UE by its PTP leg
+tests/multicast-late-join.sh       # a UE joins while the session transmits
+tests/multicast-inactive.sh        # group paging brings back a UE in RRC_INACTIVE
+tests/multicast-release.sh session # the network releases the PDU session; or "deregistration"
+```
+
+Each test starts its own lab, prints `PASS` or `FAIL` for each check, and stops the lab. Stop the Broadcast demo first.
+
+To start the lab and keep it running, see [Using the lab by hand](scripts/mbs-rel18-tests/README.md#using-the-lab-by-hand).
+
+## Running all the Rel-18 tests
+
+```bash
+cd scripts/mbs-rel18-tests
+./run-all.sh                       # Multicast, and tests/broadcast.sh
+```
+
+[The guide](scripts/mbs-rel18-tests/README.md) explains each test, the options that activate each function, and the
+known limitations.
 
 ## Acknowledgements
 

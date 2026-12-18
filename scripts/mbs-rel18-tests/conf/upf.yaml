@@ -1,0 +1,24 @@
+logger:
+  file:
+    path: @RUN@/log/upf.log
+global:
+  max:
+    ue: 1024
+upf:
+  pfcp:
+    server:
+      - address: 127.0.0.7
+  gtpu:
+    server:
+      - address: 10.91.0.3
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+  mbs:
+    # N3mb: source-specific multicast groups from this address on. udptunnel: the N6mb ingress tunnel.
+    n3mb:
+      llssm: 232.0.0.4
+      ttl: 2
+    udptunnel:
+      address: 127.0.0.7
+      port: 0

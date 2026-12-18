@@ -1,0 +1,97 @@
+# gNB of the tests: one 20 MHz FDD cell in band 3 over ZMQ, with broadcast and multicast MBS.
+gnb_id: 1
+cu_cp:
+  amf:
+    addr: 10.91.0.1
+    port: 38412
+    bind_addr: 10.91.0.2
+    supported_tracking_areas:
+      - tac: 1
+        plmn_list:
+          - plmn: "99970"
+            tai_slice_support_list:
+              - sst: 1
+  inactivity_timer: 7200
+cu_up:
+  ngu:
+    socket:
+      - bind_addr: 10.91.0.2
+        # The socket that receives the N3mb multicast of the MB-UPF.
+        multicast_rx: true
+cell_cfg:
+  dl_arfcn: 368500
+  band: 3
+  channel_bandwidth_MHz: 20
+  common_scs: 15
+  plmn: "99970"
+  tac: 1
+  pci: 1
+  slicing:
+    - sst: 1
+  pdcch:
+    common:
+      ss0_index: 0
+      coreset0_index: 12
+    dedicated:
+      ss2_type: common
+      dci_format_0_1_and_1_1: false
+  prach:
+    prach_config_index: 1
+  pdsch:
+    mcs_table: qam64
+  pusch:
+    mcs_table: qam64
+  sib:
+    sib2:
+      q_rx_lev_min: -70
+    si_window_length: 20
+    si_sched_info:
+      - si_period: 16
+        sib_mapping: 2
+      # SIB20 gives the MCCH; the UE sends the MBS Interest Indication only where SIB21 is broadcast.
+      - si_period: 16
+        sib_mapping: [20, 21]
+        si_window_position: 2
+mbs:
+  # MCCH: every 4 radio frames, and the modification period covers two repetitions.
+  repetition_period: 4
+  repetition_offset: 0
+  window_start_slot: 4
+  window_duration: 4
+  mcch_modification_period: 8
+  # MBS FSAI of this frequency in SIB21.
+  intra_fsai: [1]
+  # MCS of the broadcast PDSCHs, an operator setting. A multicast session follows the CSI of its UEs instead.
+  fixed_mcs_index: 10
+ru_sdr:
+  device_driver: zmq
+  device_args: tx_port=tcp://*:2000,rx_port=tcp://10.90.0.3:2001,base_srate=23.04e6
+  srate: 23.04
+  # Over ZMQ the gNB accepts only gains of 0 dB or less.
+  tx_gain: 0
+  rx_gain: 0
+expert_execution:
+  threads:
+    main_pool:
+      nof_threads: 2
+log:
+  filename: @RUN@/log/gnb.log
+  all_level: warning
+  # The tests read the messages of these layers.
+  mac_level: info
+  du_level: info
+  cu_level: info
+  rrc_level: info
+  f1ap_level: info
+  ngap_level: info
+  e1ap_level: info
+  hex_max_size: 0
+pcap:
+  mac_enable: true
+  mac_filename: @RUN@/pcap/gnb_mac.pcap
+  ngap_enable: true
+  ngap_filename: @RUN@/pcap/gnb_ngap.pcap
+  f1ap_enable: true
+  f1ap_filename: @RUN@/pcap/gnb_f1ap.pcap
+  e1ap_enable: true
+  e1ap_filename: @RUN@/pcap/gnb_e1ap.pcap
