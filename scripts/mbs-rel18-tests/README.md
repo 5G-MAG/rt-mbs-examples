@@ -47,8 +47,8 @@ Use the three together: the gNB now gives the UE its multicast configuration and
    ./run-all.sh
    ```
 
-Expect every check to pass. Each one prints `PASS` or `FAIL`, and the test ends with the directory of its logs and captures (NGAP, F1AP, E1AP, MAC
-and NAS). `N=2000 tests/broadcast.sh` changes the number of datagrams of each step (500).
+Expect every check to pass. Each one prints `PASS` or `FAIL`, and the test ends with the directory of its logs and
+captures (NGAP, F1AP, E1AP, MAC and NAS). `N=2000 tests/broadcast.sh` changes the number of datagrams of each step (500).
 
 The subscriber, its keys (all zeros) and the PLMN 999/70 are test values, kept in a database of the lab.
 
